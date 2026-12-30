@@ -70,7 +70,7 @@ Kendi maketlerimden 245 parçada denendi, toplam 1,9 milyon üçgen:
 | Uyarı var | 169 |
 | Düzeltilmeli | 2 |
 
-En işe yarayan bulgu TCG Anadolu'nun baş gövdesinden çıktı: güverte altındaki sekiz destek üçgeninin ucu gövdeye değmiyor, 0,4-0,6 mm açıkta başlıyordu. Ekranda bitişik görünüyordu.
+En işe yarayan bulgu TCG Anadolu'nun baş gövdesinden çıktı: güverte altındaki sekiz destek üçgeninin ucu gövdeye değmiyor, 0,4-1,3 mm açıkta başlıyordu. Ekranda bitişik görünüyordu.
 
 214 bin üçgenli en büyük parçanın kontrolü yaklaşık 2,6 saniye sürüyor.
 
