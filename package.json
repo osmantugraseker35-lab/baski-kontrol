@@ -1,0 +1,41 @@
+{
+  "name": "baski-kontrol",
+  "version": "1.0.0",
+  "description": "STL ve 3MF dosyalarını 3D baskıdan önce kontrol eder",
+  "type": "module",
+  "license": "MIT",
+  "author": "osmantugraseker35-lab",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/osmantugraseker35-lab/baski-kontrol.git"
+  },
+  "bin": {
+    "baski-kontrol": "dist/cli/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run build:cli && npm run build:web",
+    "build:cli": "tsc -p tsconfig.cli.json",
+    "build:web": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepare": "npm run build:cli"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

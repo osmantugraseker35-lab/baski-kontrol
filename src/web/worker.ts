@@ -1,0 +1,36 @@
+import { analyze, dropToBed } from '../core/analyze.js';
+import { LoadError } from '../core/errors.js';
+import { loadParts } from '../core/load.js';
+import { rotate, suggestOrientation } from '../core/orient.js';
+import type { Part } from '../core/types.js';
+import type { Request, Response } from './protocol.js';
+
+let parts: Part[] = [];
+
+self.onmessage = ({ data: request }: MessageEvent<Request>) => {
+  let response: Response;
+  try {
+    if (request.kind === 'open') {
+      parts = loadParts(request.name, request.data).map((part) => ({
+        name: part.name,
+        triangles: dropToBed(part.triangles),
+      }));
+    }
+    if (request.kind === 'rotate') {
+      const part = parts[request.part];
+      parts[request.part] = { ...part, triangles: dropToBed(rotate(part.triangles, request.x, request.y)) };
+    }
+    response =
+      request.kind === 'orient'
+        ? { id: request.id, ok: true, suggestion: suggestOrientation(parts[request.part].triangles, request.settings) }
+        : {
+            id: request.id,
+            ok: true,
+            parts: parts.map((part) => ({ report: analyze(part, request.settings), triangles: part.triangles })),
+          };
+  } catch (error) {
+    if (!(error instanceof LoadError)) console.error(error);
+    response = { id: request.id, ok: false, code: error instanceof LoadError ? error.code : 'crash' };
+  }
+  self.postMessage(response);
+};
