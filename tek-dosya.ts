@@ -17,8 +17,8 @@ function swap(pattern: RegExp, make: (path: string) => string): void {
 
 // Dosya zaten kendisi, başka yere geçmesin.
 swap(/ *<script>\s*\/\/[^\n]*\n\s*if \(location\.protocol[^\n]*\n\s*<\/script>\n/, () => '');
-swap(/<link rel="stylesheet"[^>]*href="\/baski-kontrol\/([^"]+)">/, (path) => `<style>${read(`dist-web/${path}`)}</style>`);
-swap(/<script type="module"[^>]*src="\/baski-kontrol\/([^"]+)"><\/script>/, (path) => {
+swap(/<link rel="stylesheet"[^>]*href="\/print-check\/([^"]+)">/, (path) => `<style>${read(`dist-web/${path}`)}</style>`);
+swap(/<script type="module"[^>]*src="\/print-check\/([^"]+)"><\/script>/, (path) => {
   const code = read(`dist-web/${path}`).replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--');
   return `${embedded}\n    <script type="module">${code}</script>`;
 });

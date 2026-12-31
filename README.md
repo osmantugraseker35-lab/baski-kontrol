@@ -1,8 +1,10 @@
-# baski-kontrol
+# Print Check
+
+[Download Print Check for Windows](https://github.com/osmantugraseker35-lab/print-check/releases/latest/download/print-check.exe)
 
 STL ve 3MF dosyalarını 3D baskıdan önce kontrol eder. Sorunlu yerleri modelin üstünde gösterir, ne yapılacağını yazar.
 
-[**Tarayıcıda dene**](https://osmantugraseker35-lab.github.io/baski-kontrol/) · [English](#english)
+[**Tarayıcıda dene**](https://osmantugraseker35-lab.github.io/print-check/) · [English](#english)
 
 ![Altay kulesinde bulunan ince duvarlar ve çıkıntılar](docs/ekran.jpg)
 
@@ -95,7 +97,7 @@ Testler sonucu elle hesaplanabilen şekillerle yapılır: kutu, koni, iç içe g
 
 ## English
 
-Checks STL and 3MF files before 3D printing: open meshes, flipped faces, thin walls, loose parts, islands, overhangs, bed fit and bed contact. It also searches for the orientation that needs the least support. Runs in the [browser](https://osmantugraseker35-lab.github.io/baski-kontrol/) (switch to English at the top right) or on the command line:
+Checks STL and 3MF files before 3D printing: open meshes, flipped faces, thin walls, loose parts, islands, overhangs, bed fit and bed contact. It also searches for the orientation that needs the least support. Runs in the [browser](https://osmantugraseker35-lab.github.io/print-check/) (switch to English at the top right) or on the command line:
 
 ```bash
 npx github:osmantugraseker35-lab/baski-kontrol model.stl --dil en

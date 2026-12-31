@@ -189,7 +189,7 @@ fn asset_path(request: &Request<Vec<u8>>) -> String {
     }
     // Pages'te /<depo>/ altında duran derleme, dosyalarını aynı yoldan ister.
     if !FILES.iter().any(|(file, _)| *file == path)
-        && let Some(rest) = path.strip_prefix(NAME).and_then(|rest| rest.strip_prefix('/'))
+        && let Some(rest) = path.strip_prefix("print-check").and_then(|rest| rest.strip_prefix('/'))
     {
         path = rest.to_owned();
     }
