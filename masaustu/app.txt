@@ -1,2 +1,2 @@
-baski-kontrol
+Print Check
 ../dist-web
