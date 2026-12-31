@@ -21,6 +21,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # İndirip çift tıklayanların açtığı dosya kaynakla aynı kalsın.
+      - run: git diff --exit-code --stat baski-kontrol.html
       - run: node dist/cli/main.js public/altay-kule.stl
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'

@@ -1,3 +1,4 @@
+import { gunzipSync } from 'fflate';
 import { describe, describeOrientation, formatNumber, LOAD_ERROR, VERDICT, type Lang } from '../core/messages.js';
 import { PRINTERS } from '../core/printers.js';
 import { writeStl } from '../core/stl.js';
@@ -5,6 +6,7 @@ import { DEFAULT_SETTINGS, type Finding, type Settings } from '../core/types.js'
 import type { CheckedPart, Request, Response, Suggestion } from './protocol.js';
 import { STRINGS } from './strings.js';
 import { Viewer } from './viewer.js';
+import CheckWorker from './worker.ts?worker&inline';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -13,7 +15,7 @@ const printerSelect = $<HTMLSelectElement>('printer');
 const partSelect = $<HTMLSelectElement>('part');
 const fileInput = $<HTMLInputElement>('file');
 
-let lang: Lang = stored('lang') === 'en' || (!stored('lang') && !navigator.language.startsWith('tr')) ? 'en' : 'tr';
+let lang: Lang = stored('lang') === 'en' ? 'en' : 'tr';
 let settings = loadSettings();
 let parts: CheckedPart[] = [];
 let partIndex = 0;
@@ -33,7 +35,7 @@ try {
   $('no-webgl').hidden = false;
 }
 
-const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+const worker = new CheckWorker();
 let lastRequest = 0;
 worker.onmessage = ({ data }: MessageEvent<Response>) => {
   if (data.id !== lastRequest) return;
@@ -80,9 +82,12 @@ async function openFile(file: File | undefined): Promise<void> {
 
 async function openSample(): Promise<void> {
   try {
-    const response = await fetch(`${import.meta.env.BASE_URL}altay-kule.stl`);
+    // Tek dosyalık sürümde örnek sayfanın içindedir, diskten açılan sayfa başka dosya okuyamaz.
+    const embedded = document.getElementById('sample-data')?.textContent;
+    const response = await fetch(embedded ? `data:;base64,${embedded}` : `${import.meta.env.BASE_URL}altay-kule.stl`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    open('altay-kule.stl', new Uint8Array(await response.arrayBuffer()));
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    open('altay-kule.stl', embedded ? gunzipSync(bytes) : bytes);
   } catch (error) {
     console.error(error);
     problem = 'sample';

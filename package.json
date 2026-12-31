@@ -22,7 +22,7 @@
     "dev": "vite",
     "build": "npm run build:cli && npm run build:web",
     "build:cli": "tsc -p tsconfig.cli.json",
-    "build:web": "vite build",
+    "build:web": "vite build && node tek-dosya.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "prepare": "npm run build:cli"

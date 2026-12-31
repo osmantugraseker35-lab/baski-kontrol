@@ -8,6 +8,8 @@ STL ve 3MF dosyalarını 3D baskıdan önce kontrol eder. Sorunlu yerleri modeli
 
 Kontrol tarayıcının içinde yapılır, dosya hiçbir yere yüklenmez.
 
+İnternetsiz de çalışır: depoyu indir (**Code → Download ZIP**), `index.html` dosyasına çift tıkla.
+
 ## Neye bakar
 
 | Kontrol | Ne arar |
