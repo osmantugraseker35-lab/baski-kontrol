@@ -1,5 +1,6 @@
 import type { LoadErrorCode } from './errors.js';
 import type { Orientation } from './orient.js';
+import type { Printer } from './printers.js';
 import type { CheckId, Finding, Level } from './types.js';
 
 export type Lang = 'tr' | 'en';
@@ -13,7 +14,9 @@ export interface Message {
 }
 
 type Format = (value: number, digits?: number) => string;
-type Writer = (v: Record<string, number>, level: Level, n: Format) => Message;
+type Writer = (v: Record<string, number>, level: Level, n: Format, printer?: PrinterName) => Message;
+/** Yazıcının adı ve "…'e sığıyor" için yönelme hâli. */
+export type PrinterName = Pick<Printer, 'name' | 'to'>;
 
 const tr: Record<CheckId, Writer> = {
   scale: (v, level, n) => ({
@@ -21,14 +24,16 @@ const tr: Record<CheckId, Writer> = {
     text: level === 'ok' ? `En uzun kenar ${n(v.largest)} mm.` : `En uzun kenar yalnızca ${n(v.largest, 2)} mm.`,
     fix: level === 'ok' ? '' : 'Model metre ya da inç olarak dışa aktarılmış olabilir. Metreyse 1000, inçse 25,4 ile büyüt.',
   }),
-  'bed-fit': (v, level, n) => ({
+  'bed-fit': (v, level, n, printer) => ({
     title: 'Tablaya sığma',
     text:
       level === 'error'
-        ? `${n(v.bedX, 0)} x ${n(v.bedY, 0)} x ${n(v.bedZ, 0)} mm alandan ${n(v.over)} mm taşıyor.`
+        ? `${printer ? `${printer.to} sığmıyor, ` : ''}${n(v.bedX, 0)} x ${n(v.bedY, 0)} x ${n(v.bedZ, 0)} mm alandan ${n(v.over)} mm taşıyor.`
         : level === 'warn'
-          ? `Düz sığmıyor, Z ekseninde ${n(v.angle, 0)}° döndürünce sığıyor.`
-          : 'Sığıyor.',
+          ? `${printer ? `${printer.to} düz` : 'Düz'} sığmıyor, Z ekseninde ${n(v.angle, 0)}° döndürünce sığıyor.`
+          : printer
+            ? `${printer.to} sığıyor.`
+            : 'Sığıyor.',
     fix:
       level === 'error'
         ? `Parçayı böl ya da en fazla %${n(Math.floor(v.scale), 0)} ölçeğe küçült.`
@@ -84,8 +89,21 @@ const tr: Record<CheckId, Writer> = {
     title: 'Çıkıntı',
     text:
       level === 'ok'
-        ? `${n(v.angle, 0)}° üstünde çıkıntı yok.`
-        : `${n(v.area, 0)} mm² yüzey ${n(v.angle, 0)}° sınırını aşıyor.`,
+        ? v.bridge || v.reach
+          ? `${[
+              v.bridge && `En uzun köprü ${n(v.bridge)} mm.`,
+              v.reach && `Ucu boşta en uzun çıkıntı ${n(v.reach)} mm.`,
+            ]
+              .filter(Boolean)
+              .join(' ')} Desteksiz basılır.`
+          : 'Destek isteyen çıkıntı yok.'
+        : [
+            v.bridge && `İki ucu tutunan ${n(v.bridge)} mm köprü var.`,
+            v.reach && `Ucu boşta ${n(v.reach)} mm çıkıntı var.`,
+            v.floating && `${n(v.floating, 0)} yüzey altında hiç dayanak olmadan başlıyor.`,
+          ]
+            .filter(Boolean)
+            .join(' '),
     fix: level === 'ok' ? '' : `Altındaki boşluk ${volume(v.supportCm3 * 1000, n)}. Destek aç ya da yönünü değiştir.`,
   }),
   'bed-contact': (v, level, n) => ({
@@ -101,14 +119,16 @@ const en: Record<CheckId, Writer> = {
     text: level === 'ok' ? `Longest side is ${n(v.largest)} mm.` : `Longest side is only ${n(v.largest, 2)} mm.`,
     fix: level === 'ok' ? '' : 'The model was probably exported in metres or inches. Scale by 1000 or 25.4.',
   }),
-  'bed-fit': (v, level, n) => ({
+  'bed-fit': (v, level, n, printer) => ({
     title: 'Bed fit',
     text:
       level === 'error'
-        ? `Exceeds the ${n(v.bedX, 0)} x ${n(v.bedY, 0)} x ${n(v.bedZ, 0)} mm volume by ${n(v.over)} mm.`
+        ? `${printer ? `Does not fit the ${printer.name}: exceeds` : 'Exceeds'} the ${n(v.bedX, 0)} x ${n(v.bedY, 0)} x ${n(v.bedZ, 0)} mm volume by ${n(v.over)} mm.`
         : level === 'warn'
-          ? `Fits only when rotated ${n(v.angle, 0)}° around Z.`
-          : 'Fits.',
+          ? `Fits ${printer ? `the ${printer.name} ` : ''}only when rotated ${n(v.angle, 0)}° around Z.`
+          : printer
+            ? `Fits the ${printer.name}.`
+            : 'Fits.',
     fix:
       level === 'error'
         ? `Split the part or scale it to ${n(Math.floor(v.scale), 0)}% or less.`
@@ -164,8 +184,21 @@ const en: Record<CheckId, Writer> = {
     title: 'Overhang',
     text:
       level === 'ok'
-        ? `Nothing beyond ${n(v.angle, 0)}°.`
-        : `${n(v.area, 0)} mm² of surface is beyond ${n(v.angle, 0)}°.`,
+        ? v.bridge || v.reach
+          ? `${[
+              v.bridge && `Longest bridge is ${n(v.bridge)} mm.`,
+              v.reach && `Longest free overhang is ${n(v.reach)} mm.`,
+            ]
+              .filter(Boolean)
+              .join(' ')} Prints without support.`
+          : 'No overhang needs support.'
+        : [
+            v.bridge && `There is a ${n(v.bridge)} mm bridge between two supports.`,
+            v.reach && `There is a ${n(v.reach)} mm overhang with a free end.`,
+            v.floating && `${n(v.floating, 0)} surfaces start with nothing under them.`,
+          ]
+            .filter(Boolean)
+            .join(' '),
     fix: level === 'ok' ? '' : `The space below is ${volume(v.supportCm3 * 1000, n)}. Enable supports or reorient.`,
   }),
   'bed-contact': (v, level, n) => ({
@@ -175,9 +208,9 @@ const en: Record<CheckId, Writer> = {
   }),
 };
 
-export function describe(finding: Finding, lang: Lang): Message {
+export function describe(finding: Finding, lang: Lang, printer?: PrinterName): Message {
   const writer = (lang === 'tr' ? tr : en)[finding.id];
-  return writer(finding.values, finding.level, (value, digits = 1) => formatNumber(value, lang, digits));
+  return writer(finding.values, finding.level, (value, digits = 1) => formatNumber(value, lang, digits), printer);
 }
 
 function volume(mm3: number, n: Format): string {

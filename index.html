@@ -32,19 +32,31 @@
         </nav>
       </header>
 
+      <label class="field" id="printer-field">
+        <span id="printer-label"></span>
+        <select id="printer"></select>
+      </label>
+
       <section id="start">
         <p class="tagline" id="tagline"></p>
         <p id="drop-text"></p>
       </section>
 
       <div class="actions">
-        <input type="file" id="file" accept=".stl,.3mf" class="visually-hidden" />
+        <input type="file" id="file" accept=".stl,.3mf" multiple class="visually-hidden" />
         <label for="file" class="button" id="choose"></label>
         <button type="button" class="button quiet" id="sample"></button>
       </div>
 
+      <button type="button" class="link" id="back" hidden></button>
       <p id="status" role="status"></p>
       <p id="problem" role="alert"></p>
+
+      <section id="batch" hidden>
+        <h2 id="batch-title" role="status"></h2>
+        <p class="note" id="batch-note"></p>
+        <ul class="findings" id="batch-list"></ul>
+      </section>
 
       <section id="result" hidden>
         <label class="field" id="part-field">
@@ -52,6 +64,7 @@
           <select id="part"></select>
         </label>
         <h2 id="verdict"></h2>
+        <p id="fit"></p>
         <p class="facts" id="facts"></p>
         <ul class="findings" id="findings"></ul>
         <button type="button" class="link" id="show-all" hidden></button>
@@ -87,10 +100,6 @@
       <details class="settings" id="settings">
         <summary id="settings-title"></summary>
         <form id="settings-form">
-          <label class="field">
-            <span id="printer-label"></span>
-            <select id="printer" name="printer"></select>
-          </label>
           <fieldset>
             <legend id="bed-label"></legend>
             <label class="field"><span id="bed-x-label"></span><input type="number" name="x" min="20" max="2000" step="1" required /></label>

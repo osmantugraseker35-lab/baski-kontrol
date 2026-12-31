@@ -1,6 +1,7 @@
 import { isSolid, type Columns } from '../columns.js';
 import { groupRegions, triangleCross, UnionFind, type Topology } from '../topology.js';
 import type { Finding, Settings, Triangles } from '../types.js';
+import { measureSpans } from './spans.js';
 
 const MIN_OVERHANG_AREA = 5;
 const MIN_OVERHANG_WIDTH = 0.8;
@@ -24,30 +25,40 @@ export function checkOverhang(
   }
 
   const kept: number[] = [];
-  let area = 0;
   for (const region of groupRegions(p, topology, flagged)) {
     if (region.area < MIN_OVERHANG_AREA || region.width < MIN_OVERHANG_WIDTH) continue;
     for (const t of region.triangles) kept.push(t);
-    area += region.area;
   }
 
-  const needsSupport = new Uint8Array(count);
-  for (const t of kept) needsSupport[t] = 1;
+  const candidate = new Uint8Array(count);
+  for (const t of kept) candidate[t] = 1;
+  const open = new Uint8Array(columns.bottom.length);
+  for (let i = 0; i < open.length; i++) {
+    if (candidate[columns.bottomTriangle[i]] && columns.bottom[i] > settings.layerHeight / 2) open[i] = 1;
+  }
+  // Aynı tavanda komşu iki hücre arasında beklenecek en büyük yükseklik farkı.
+  const maxStep = (columns.cell * 1.5) / Math.tan((settings.overhangAngle * Math.PI) / 180);
+  const spans = measureSpans(columns, open, maxStep);
+
+  const needed = new Set(spans.support);
   let gap = 0;
+  const risky = new Set<number>();
   for (let c = 0; c < columns.nx * columns.ny; c++) {
     for (let i = columns.start[c]; i < columns.start[c + 1]; i++) {
-      if (!needsSupport[columns.bottomTriangle[i]]) continue;
+      if (!needed.has(i)) continue;
+      risky.add(columns.bottomTriangle[i]);
       gap += columns.bottom[i] - (i > columns.start[c] ? columns.top[i - 1] : 0);
     }
   }
   const supportMm3 = gap * columns.cell * columns.cell;
+  const { area, bridge, reach, floating } = spans;
   return {
     supportMm3,
     finding: {
       id: 'overhang',
-      level: kept.length ? 'warn' : 'ok',
-      values: { area, angle: settings.overhangAngle, supportCm3: supportMm3 / 1000 },
-      triangles: Uint32Array.from(kept),
+      level: needed.size ? 'warn' : 'ok',
+      values: { area, bridge, reach, floating, angle: settings.overhangAngle, supportCm3: supportMm3 / 1000 },
+      triangles: Uint32Array.from(risky),
     },
   };
 }

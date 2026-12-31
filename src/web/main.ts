@@ -1,10 +1,12 @@
 import { gunzipSync } from 'fflate';
-import { describe, describeOrientation, formatNumber, LOAD_ERROR, VERDICT, type Lang } from '../core/messages.js';
+import { worst } from '../core/analyze.js';
+import { checkBedFit } from '../core/checks/fit.js';
+import { describe, describeOrientation, formatNumber, LOAD_ERROR, VERDICT, type Lang, type PrinterName } from '../core/messages.js';
 import { MATERIALS, type Material, type Spool, surfaceArea, usage } from '../core/material.js';
 import { PRINTERS } from '../core/printers.js';
 import { writeStl } from '../core/stl.js';
-import { DEFAULT_SETTINGS, type Finding, type Settings } from '../core/types.js';
-import type { CheckedPart, Request, Response, Suggestion } from './protocol.js';
+import { DEFAULT_SETTINGS, type Finding, type Level, type Settings } from '../core/types.js';
+import type { CheckedPart, PartSummary, Request, Response, Suggestion } from './protocol.js';
 import { STRINGS } from './strings.js';
 import { Viewer } from './viewer.js';
 import CheckWorker from './worker.ts?worker&inline';
@@ -26,8 +28,22 @@ let suggestion: Suggestion | null = null;
 const changed = new Set<number>();
 let spool = loadSpool();
 let fileName = '';
-let problem: Extract<Response, { ok: false }>['code'] | 'sample' | null = null;
+type FailCode = Extract<Response, { ok: false }>['code'];
+let problem: FailCode | 'sample' | null = null;
 let busy = false;
+
+interface BatchItem {
+  file: File;
+  /** Sırası gelmediyse ikisi de yok. */
+  parts?: PartSummary[];
+  failed?: FailCode;
+}
+let batch: BatchItem[] = [];
+let batchWorker: Worker | null = null;
+/** Listeden açılan parçanın dosya içindeki sırası. */
+let wanted = 0;
+/** Seçilen yazıcının kimliği, kendi ölçüsünü girdiyse 'custom', hiç seçmediyse boş. */
+let printer = loadPrinter();
 
 let viewer: Viewer | null = null;
 try {
@@ -43,6 +59,7 @@ let lastRequest = 0;
 worker.onmessage = ({ data }: MessageEvent<Response>) => {
   if (data.id !== lastRequest) return;
   busy = false;
+  if (data.ok && 'summary' in data) return;
   if (data.ok && 'suggestion' in data) {
     suggestion = data.suggestion;
     render();
@@ -50,7 +67,7 @@ worker.onmessage = ({ data }: MessageEvent<Response>) => {
     const reopened = parts.length === data.parts.length && parts[partIndex]?.report.name === data.parts[partIndex]?.report.name;
     parts = data.parts;
     problem = null;
-    showPart(reopened ? partIndex : 0);
+    showPart(reopened ? partIndex : Math.min(wanted, parts.length - 1));
   } else {
     parts = [];
     problem = data.code;
@@ -72,15 +89,98 @@ function send(request: Request, transfer: Transferable[] = []): void {
   worker.postMessage(request, transfer);
 }
 
-function open(name: string, data: Uint8Array): void {
+function open(name: string, data: Uint8Array, index = 0): void {
   fileName = name;
   parts = [];
+  wanted = index;
   changed.clear();
-  send({ id: ++lastRequest, kind: 'open', name, data, settings }, [data.buffer]);
+  send({ id: ++lastRequest, kind: 'open', name, data, settings: checkSettings() }, [data.buffer]);
 }
 
-async function openFile(file: File | undefined): Promise<void> {
-  if (file) open(file.name, new Uint8Array(await file.arrayBuffer()));
+/** Yazıcı seçilmeden sığma hükmü verilmediği için yön araması da tablayla sınırlanmaz. */
+function checkSettings(): Settings {
+  return printer ? settings : { ...settings, bed: { x: 1e6, y: 1e6, z: 1e6 } };
+}
+
+function openFiles(files: Iterable<File> | undefined): void {
+  const list = [...(files ?? [])];
+  if (!list.length) return;
+  closeDetail();
+  stopBatch();
+  batch = [];
+  if (list.length === 1) {
+    void openItem(list[0]);
+    return;
+  }
+  batch = list.map((file) => ({ file }));
+  render();
+  void runBatch();
+}
+
+async function openItem(file: File, index = 0): Promise<void> {
+  const request = lastRequest;
+  try {
+    const data = new Uint8Array(await file.arrayBuffer());
+    // Okunurken başka bir şey açıldıysa bu artık istenmiyor.
+    if (request === lastRequest) open(file.name, data, index);
+  } catch (error) {
+    console.error(error);
+    problem = 'crash';
+    render();
+  }
+}
+
+function closeDetail(): void {
+  lastRequest++;
+  worker.postMessage({ id: lastRequest, kind: 'close' } satisfies Request);
+  parts = [];
+  busy = false;
+  problem = null;
+  selected = null;
+  suggestion = null;
+  viewer?.setModel(null);
+  viewer?.showAll();
+}
+
+function stopBatch(): void {
+  batchWorker?.terminate();
+  batchWorker = null;
+}
+
+/** Dosyalar tek tek, ayrı bir işçide okunur. Sıra bitince işçi bellekle birlikte kapanır. */
+async function runBatch(): Promise<void> {
+  stopBatch();
+  const items = batch;
+  let current: Worker = (batchWorker = new CheckWorker());
+  for (const item of items) {
+    if (item.parts || item.failed) continue;
+    let data: Uint8Array | null = null;
+    try {
+      data = new Uint8Array(await item.file.arrayBuffer());
+    } catch (error) {
+      console.error(error);
+    }
+    if (batchWorker !== current) return;
+    const response = data ? await summarise(current, item.file.name, data) : null;
+    if (batchWorker !== current) return;
+    if (response?.ok && 'summary' in response) item.parts = response.summary;
+    else item.failed = response && !response.ok ? response.code : 'crash';
+    // Bellek yetmeyip çöken işçi sıradaki dosyaları da düşürmesin.
+    if (item.failed === 'crash') {
+      current.terminate();
+      current = batchWorker = new CheckWorker();
+    }
+    render();
+  }
+  stopBatch();
+}
+
+function summarise(target: Worker, name: string, data: Uint8Array): Promise<Response | null> {
+  return new Promise((resolve) => {
+    target.onmessage = ({ data: response }: MessageEvent<Response>) => resolve(response);
+    target.onerror = () => resolve(null);
+    target.postMessage({ id: 0, kind: 'summary', name, data, settings } satisfies Request, [data.buffer]);
+  });
 }
 
 async function openSample(): Promise<void> {
@@ -127,6 +227,8 @@ function render(): void {
     'part-label': t.part,
     'printer-label': t.printer,
     'bed-label': t.bed,
+    back: t.back,
+    'batch-note': t.batchNote,
     'bed-x-label': t.width,
     'bed-y-label': t.depth,
     'bed-z-label': t.height,
@@ -155,11 +257,16 @@ function render(): void {
   for (const [id, text] of Object.entries(texts)) $(id).textContent = text;
   $('view').setAttribute('aria-label', t.viewer);
   $('lang').lang = lang === 'tr' ? 'en' : 'tr';
+  printerSelect.options[0].textContent = t.choosePrinter;
   printerSelect.options[printerSelect.options.length - 1].textContent = t.custom;
 
   const part = parts[partIndex];
-  $('start').hidden = parts.length > 0;
-  $('sample').hidden = parts.length > 0;
+  const open = parts.length > 0 || batch.length > 0;
+  $('start').hidden = open;
+  $('sample').hidden = open;
+  $('batch').hidden = batch.length === 0 || parts.length > 0 || busy || problem !== null;
+  if (!$('batch').hidden) renderBatch();
+  $('back').hidden = batch.length === 0 || !$('batch').hidden;
   $('result').hidden = !part;
   $('result').setAttribute('aria-busy', String(busy));
   if (part) {
@@ -191,15 +298,19 @@ function renderReport({ report }: CheckedPart): void {
       return new Option(`${r.name}${level}`, String(i), false, i === partIndex);
     }),
   );
-  $('verdict').textContent = VERDICT[lang][report.level];
-  $('verdict').dataset.level = report.level;
+  const fit = report.findings.find((f) => f.id === 'bed-fit')!;
+  const findings = printer ? report.findings : report.findings.filter((f) => f !== fit);
+  const level = worst(findings.map((f) => f.level));
+  $('verdict').textContent = !printer && level === 'ok' ? t.noProblem : VERDICT[lang][level];
+  $('verdict').dataset.level = level;
+  $('fit').textContent = fitText(fit);
   const { x, y, z } = report.size;
   $('facts').textContent =
     `${report.name}: ${n(x)} x ${n(y)} x ${n(z)} mm, ${n(report.volumeCm3)} cm³, ${n(report.triangleCount, 0)} ${t.triangles}`;
 
   const order = { error: 0, warn: 1, ok: 2 };
-  const problems = report.findings.filter((f) => f.level !== 'ok').sort((a, b) => order[a.level] - order[b.level]);
-  const passed = report.findings.filter((f) => f.level === 'ok');
+  const problems = findings.filter((f) => f.level !== 'ok').sort((a, b) => order[a.level] - order[b.level]);
+  const passed = findings.filter((f) => f.level === 'ok');
   const focused = document.activeElement?.closest<HTMLElement>('[data-check]')?.dataset.check;
   $('findings').replaceChildren(...problems.map(findingRow));
   if (focused) document.querySelector<HTMLElement>(`[data-check="${focused}"]`)?.focus();
@@ -211,14 +322,98 @@ function renderReport({ report }: CheckedPart): void {
   $('clean-title').textContent = t.clean(passed.length);
   $('passed').replaceChildren(
     ...passed.map((finding) => {
-      const { title, text } = describe(finding, lang);
+      const { title, text } = describe(finding, lang, printerName());
       return element('li', '', `${title}: ${text}`);
     }),
   );
 }
 
+function printerName(): PrinterName | undefined {
+  return PRINTERS.find((p) => p.id === printer);
+}
+
+function fitText(fit: Finding): string {
+  if (!printer) return STRINGS[lang].needPrinter;
+  const name = printerName();
+  return name ? describe(fit, lang, name).text : STRINGS[lang].customFit[fit.level];
+}
+
+/** Listedeki bir parçanın sorunları ve genel sonucu, seçili yazıcıya göre. */
+function judge(part: PartSummary): { level: Level; problems: Finding[] } {
+  const findings = part.findings.flatMap((f) => {
+    if (f.id !== 'bed-fit') return [f];
+    return printer ? [checkBedFit(part.footprint, part.height, settings)] : [];
+  });
+  return { level: worst(findings.map((f) => f.level)), problems: findings.filter((f) => f.level !== 'ok') };
+}
+
+interface Row {
+  key: string;
+  name: string;
+  state: Level | 'unreadable' | 'waiting';
+  label: string;
+  text: string;
+  pick: (() => void) | null;
+}
+
+function renderBatch(): void {
+  const t = STRINGS[lang];
+  const rank = { unreadable: 0, error: 1, warn: 2, ok: 3, waiting: 4 };
+  const rows = batch.flatMap((item, file): Row[] => {
+    const name = item.file.name.replace(/\.(stl|3mf)$/i, '');
+    if (item.failed) {
+      const text = item.failed === 'crash' ? t.crash : LOAD_ERROR[lang][item.failed];
+      return [{ key: `${file}`, name: item.file.name, state: 'unreadable', label: t.unreadable, text, pick: null }];
+    }
+    if (!item.parts) return [{ key: `${file}`, name, state: 'waiting', label: t.waiting, text: '', pick: null }];
+    return item.parts.map((part, index) => {
+      const { level, problems } = judge(part);
+      const fit = problems.find((f) => f.id === 'bed-fit');
+      const titles = problems.filter((f) => f !== fit).map((f) => describe(f, lang).title);
+      const text = [fit && fitText(fit), titles.join(', ')].filter(Boolean).join(' ');
+      return {
+        key: `${file}-${index}`,
+        name: item.parts!.length > 1 ? `${name}: ${part.name}` : name,
+        state: level,
+        label: level === 'ok' ? t.ready : t[level],
+        text,
+        pick: () => {
+          closeDetail();
+          void openItem(item.file, index);
+          scrollTo(0, 0);
+        },
+      };
+    });
+  });
+  rows.sort((a, b) => rank[a.state] - rank[b.state]);
+
+  const done = batch.filter((item) => item.parts || item.failed).length;
+  const bad = rows.filter((row) => row.state !== 'ok').length;
+  const title = done < batch.length ? t.batchRunning(done, batch.length) : t.batchDone(bad, rows.length);
+  if ($('batch-title').textContent !== title) $('batch-title').textContent = title;
+  $('batch-note').textContent = printer ? t.batchNote : `${t.needPrinter} ${t.batchNote}`;
+
+  const focused = document.activeElement?.closest<HTMLElement>('[data-row]')?.dataset.row;
+  $('batch-list').replaceChildren(
+    ...rows.map((row) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.row = row.key;
+      button.disabled = !row.pick;
+      button.onclick = row.pick;
+      const level = element('span', 'level', row.label);
+      level.dataset.level = row.state === 'unreadable' ? 'error' : row.state;
+      button.append(element('strong', '', row.name), level, element('span', 'text', row.text));
+      const li = document.createElement('li');
+      li.append(button);
+      return li;
+    }),
+  );
+  if (focused) document.querySelector<HTMLElement>(`[data-row="${focused}"]`)?.focus();
+}
+
 function findingRow(finding: Finding): HTMLElement {
-  const { title, text, fix } = describe(finding, lang);
+  const { title, text, fix } = describe(finding, lang, printerName());
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.check = finding.id;
@@ -278,6 +473,16 @@ function loadSpool(): Spool {
   return { material: 'PLA', infill: 15, price: 0 };
 }
 
+function loadPrinter(): string {
+  const saved = stored('printer');
+  if (saved === 'custom' || PRINTERS.some((p) => p.id === saved)) return saved!;
+  // Eski kayıtta yalnızca ölçüler var. Varsayılandan farklıysa kullanıcı girmiştir.
+  const { x, y, z } = settings.bed;
+  const bed = DEFAULT_SETTINGS.bed;
+  if (x === bed.x && y === bed.y && z === bed.z) return '';
+  return PRINTERS.find((p) => p.bed.x === x && p.bed.y === y && p.bed.z === z)?.id ?? 'custom';
+}
+
 function field(name: string): HTMLInputElement {
   return form.elements.namedItem(name) as HTMLInputElement;
 }
@@ -291,8 +496,9 @@ function writeForm(): void {
   field('angle').value = String(settings.overhangAngle);
 }
 
-function applySettings(): void {
+function applySettings(bedEdited: boolean): void {
   if (!form.checkValidity()) return;
+  const before = settings;
   settings = {
     bed: { x: field('x').valueAsNumber, y: field('y').valueAsNumber, z: field('z').valueAsNumber },
     nozzle: field('nozzle').valueAsNumber,
@@ -300,43 +506,65 @@ function applySettings(): void {
     overhangAngle: field('angle').valueAsNumber,
   };
   store('settings', JSON.stringify(settings));
+  if (bedEdited) printer = matchingPrinter();
   syncPrinter();
-  if (parts.length) send({ id: ++lastRequest, kind: 'recheck', settings });
+  // Dosya daha okunurken yazıcı seçildiyse eski ayarla gelen sonuç yerine bu geçerli olur.
+  if (parts.length || busy) send({ id: ++lastRequest, kind: 'recheck', settings: checkSettings() });
+  const measures = (['nozzle', 'layerHeight', 'overhangAngle'] as const).some((key) => before[key] !== settings[key]);
+  if (measures && batch.length) {
+    for (const item of batch) delete item.parts;
+    void runBatch();
+  }
+  render();
+}
+
+function matchingPrinter(): string {
+  const { x, y, z } = settings.bed;
+  const matches = (p: (typeof PRINTERS)[number]) => p.bed.x === x && p.bed.y === y && p.bed.z === z;
+  return (PRINTERS.find((p) => p.id === printer && matches(p)) ?? PRINTERS.find(matches))?.id ?? 'custom';
 }
 
 function syncPrinter(): void {
   const { x, y, z } = settings.bed;
-  const matches = (p: (typeof PRINTERS)[number]) => p.bed.x === x && p.bed.y === y && p.bed.z === z;
-  const current = PRINTERS.find((p) => p.id === printerSelect.value && matches(p)) ?? PRINTERS.find(matches);
-  printerSelect.value = current?.id ?? 'custom';
-  viewer?.setBed(settings.bed, current?.name ?? `${x} x ${y} x ${z}`);
+  printerSelect.value = printer;
+  if (printer) store('printer', printer);
+  viewer?.setBed(settings.bed, printer ? (printerName()?.name ?? `${x} x ${y} x ${z}`) : '');
 }
 
-printerSelect.append(...PRINTERS.map((p) => new Option(p.name, p.id)), new Option('', 'custom'));
-printerSelect.onchange = (event) => {
-  event.stopPropagation();
-  const printer = PRINTERS.find((p) => p.id === printerSelect.value);
-  if (!printer) return;
-  settings = { ...settings, bed: printer.bed };
-  writeForm();
-  applySettings();
+printerSelect.append(new Option('', ''), ...PRINTERS.map((p) => new Option(p.name, p.id)), new Option('', 'custom'));
+printerSelect.options[0].disabled = true;
+printerSelect.onchange = () => {
+  printer = printerSelect.value;
+  const chosen = PRINTERS.find((p) => p.id === printer);
+  if (chosen) {
+    settings = { ...settings, bed: chosen.bed };
+    writeForm();
+  } else {
+    $<HTMLDetailsElement>('settings').open = true;
+    field('x').focus();
+  }
+  applySettings(false);
 };
-form.onchange = applySettings;
+form.onchange = (event) => applySettings(['x', 'y', 'z'].includes((event.target as HTMLInputElement).name));
 form.onsubmit = (event) => event.preventDefault();
 
 partSelect.onchange = () => showPart(Number(partSelect.value));
 fileInput.onchange = () => {
-  void openFile(fileInput.files?.[0]);
+  openFiles(fileInput.files ?? undefined);
   fileInput.value = '';
 };
 $('sample').onclick = () => void openSample();
+$('back').onclick = () => {
+  closeDetail();
+  render();
+};
 $('show-all').onclick = () => select(null);
-$('orient').onclick = () => send({ id: ++lastRequest, kind: 'orient', part: partIndex, settings });
+$('orient').onclick = () => send({ id: ++lastRequest, kind: 'orient', part: partIndex, settings: checkSettings() });
 $('apply-turn').onclick = () => {
   if (!suggestion?.best) return;
   const { x, y } = suggestion.best;
   changed.add(partIndex);
-  send({ id: ++lastRequest, kind: 'rotate', part: partIndex, x, y, settings });
+  send({ id: ++lastRequest, kind: 'rotate', part: partIndex, x, y, settings: checkSettings() });
 };
 $('download').onclick = () => {
   const { report, triangles } = parts[partIndex];
@@ -368,8 +596,10 @@ $('resize').onsubmit = (event) => {
   input.value = '100';
   changed.add(partIndex);
   suggestion = null;
-  send({ id: ++lastRequest, kind: 'scale', part: partIndex, factor, settings });
+  send({ id: ++lastRequest, kind: 'scale', part: partIndex, factor, settings: checkSettings() });
 };
+
+const shown = (findings: Finding[]) => (printer ? findings : findings.filter((f) => f.id !== 'bed-fit'));
 
 $('report').onclick = () => {
   const lines = parts.flatMap((part) => {
@@ -378,11 +608,11 @@ $('report').onclick = () => {
     const n = (value: number) => formatNumber(value, lang, 1);
     return [
       report.name,
-      VERDICT[lang][report.level],
+      VERDICT[lang][worst(shown(report.findings).map((f) => f.level))],
       `${n(x)} x ${n(y)} x ${n(z)} mm, ${n(report.volumeCm3)} cm³`,
       usageText(part),
-      ...report.findings.map((finding) => {
-        const { title, text, fix } = describe(finding, lang);
+      ...shown(report.findings).map((finding) => {
+        const { title, text, fix } = describe(finding, lang, printerName());
         const level = finding.level === 'ok' ? '' : ` (${STRINGS[lang][finding.level]})`;
         return `- ${title}${level}: ${text} ${fix}`.trimEnd();
       }),
@@ -418,7 +648,7 @@ addEventListener('drop', (event) => {
   event.preventDefault();
   dragDepth = 0;
   $('drop-target').hidden = true;
-  void openFile(event.dataTransfer?.files[0]);
+  openFiles(event.dataTransfer?.files);
 });
 
 writeForm();

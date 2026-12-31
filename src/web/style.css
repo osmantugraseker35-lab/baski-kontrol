@@ -200,8 +200,30 @@ a:hover,
   font-weight: 600;
 }
 
-#result {
+#result,
+#batch {
   margin-top: 32px;
+}
+
+#printer-field {
+  margin-bottom: 24px;
+}
+
+#fit {
+  margin-top: 6px;
+  font-weight: 600;
+}
+
+#back {
+  margin-top: 16px;
+}
+
+#batch-list strong {
+  overflow-wrap: anywhere;
+}
+
+#batch-list .level[data-level='ok'] {
+  color: var(--soft);
 }
 
 #result[aria-busy='true'] {

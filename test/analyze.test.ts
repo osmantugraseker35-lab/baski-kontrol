@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyze } from '../src/core/analyze.js';
+import { BRIDGE_LIMIT, REACH_LIMIT } from '../src/core/checks/spans.js';
 import { DEFAULT_SETTINGS, type CheckId, type Settings, type Triangles } from '../src/core/types.js';
 import { box, flip, frustum, mesh } from './shapes.js';
 
@@ -118,8 +119,9 @@ describe('destek', () => {
   it('yatay çıkıntının alanını ve destek hacmini ölçer', () => {
     const { report, find } = check(table);
     expect(find('overhang').level).toBe('warn');
-    // Alt yüz iki üçgen, 24x20'lik yüzün tamamı raporlanır.
-    expect(find('overhang').values.area).toBeCloseTo(480, 0);
+    // Ayağın üstüne düşen 4 mm'lik şerit sayılmaz.
+    expect(find('overhang').values.area).toBeCloseTo(400, 0);
+    expect(find('overhang').values.reach).toBeCloseTo(20, 0);
     expect(report.supportCm3).toBeCloseTo((20 * 20 * 19) / 1000, 0);
   });
 
@@ -139,6 +141,56 @@ describe('destek', () => {
 
   it('iç içe geçen parçaların gizli alt yüzünü çıkıntı saymaz', () => {
     expect(check(mesh(box([0, 0, 0], [20, 20, 10]), box([5, 5, 5], [15, 15, 20]))).problems).toEqual([]);
+  });
+});
+
+describe('desteksiz mesafe', () => {
+  /** İki ayağın üstünde, açıklığı `gap` mm olan köprü. */
+  const bridge = (gap: number) =>
+    mesh(box([0, 0, 0], [4, 10, 12]), box([4 + gap, 0, 0], [8 + gap, 10, 12]), box([2, 0, 10], [6 + gap, 10, 12]));
+  /** Ayaktan `reach` mm taşan, ucu boşta raf. */
+  const ledge = (reach: number) => mesh(box([0, 0, 0], [5, 10, 12]), box([2, 0, 10], [5 + reach, 10, 12]));
+
+  it('kısa köprüde uyarmaz, ölçtüğü açıklığı yazar', () => {
+    const { find } = check(bridge(8));
+    expect(find('overhang').level).toBe('ok');
+    expect(find('overhang').values.bridge).toBeCloseTo(8, 0);
+  });
+
+  it('uzun köprüde uyarır', () => {
+    const { report, find } = check(bridge(20));
+    expect(find('overhang').level).toBe('warn');
+    expect(find('overhang').values.bridge).toBeCloseTo(20, 0);
+    expect(find('overhang').values.reach).toBe(0);
+    expect(report.supportCm3).toBeGreaterThan(1.5);
+  });
+
+  it('boşta kalan uzun çıkıntıda uyarır', () => {
+    const { find } = check(ledge(6));
+    expect(find('overhang').level).toBe('warn');
+    expect(find('overhang').values.reach).toBeCloseTo(6, 0);
+    expect(find('overhang').values.bridge).toBe(0);
+  });
+
+  it.each([
+    [BRIDGE_LIMIT - 0.4, 'ok'],
+    [BRIDGE_LIMIT + 0.6, 'warn'],
+  ])('%f mm köprüde sonuç: %s', (gap, level) => {
+    expect(check(bridge(gap)).find('overhang').level).toBe(level);
+  });
+
+  it.each([
+    [REACH_LIMIT - 0.4, 'ok'],
+    [REACH_LIMIT + 0.6, 'warn'],
+  ])('%f mm boşta çıkıntıda sonuç: %s', (reach, level) => {
+    expect(check(ledge(reach)).find('overhang').level).toBe(level);
+  });
+
+  it('altında dayanağı olmayan adayı uyarır', () => {
+    const hook = mesh(box([0, 0, 0], [5, 5, 30]), box([0, 0, 26], [25, 5, 30]), box([20, 0, 12], [25, 5, 27]));
+    const { find } = check(hook);
+    expect(find('overhang').level).toBe('warn');
+    expect(find('overhang').values.floating).toBe(1);
   });
 });
 

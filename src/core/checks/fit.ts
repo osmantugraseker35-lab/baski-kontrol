@@ -59,6 +59,11 @@ function maxScale(hull: [number, number][], bed: { x: number; y: number }): numb
   return best;
 }
 
+/** Dış hattın köşeleri, üçgen dizisiyle aynı x y z düzeninde. checkBedFit için yeterli. */
+export function footprint(p: Triangles): Float32Array {
+  return Float32Array.from(convexHull(p).flatMap(([x, y]) => [x, y, 0]));
+}
+
 export function checkBedContact(contactMm2: number, height: number): Finding {
   // Küçük tabanlı uzun parça baskının ortasında tabladan kopar.
   const slender = height / Math.sqrt(Math.max(contactMm2, 1e-6));

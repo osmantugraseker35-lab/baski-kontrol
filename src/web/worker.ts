@@ -1,4 +1,5 @@
 import { analyze, dropToBed } from '../core/analyze.js';
+import { footprint } from '../core/checks/fit.js';
 import { LoadError } from '../core/errors.js';
 import { loadParts } from '../core/load.js';
 import { rotate, suggestOrientation } from '../core/orient.js';
@@ -10,6 +11,24 @@ let parts: Part[] = [];
 self.onmessage = ({ data: request }: MessageEvent<Request>) => {
   let response: Response;
   try {
+    if (request.kind === 'close') {
+      parts = [];
+      return;
+    }
+    if (request.kind === 'summary') {
+      const summary = loadParts(request.name, request.data).map((part) => {
+        const triangles = dropToBed(part.triangles);
+        const report = analyze({ name: part.name, triangles }, request.settings);
+        return {
+          name: report.name,
+          findings: report.findings.map(({ id, level, values }) => ({ id, level, values })),
+          height: report.size.z,
+          footprint: footprint(triangles),
+        };
+      });
+      self.postMessage({ id: request.id, ok: true, summary } satisfies Response);
+      return;
+    }
     if (request.kind === 'open') {
       parts = loadParts(request.name, request.data).map((part) => ({
         name: part.name,
