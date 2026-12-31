@@ -14,6 +14,8 @@ export function checkOverhang(
 ): { finding: Finding; supportMm3: number } {
   const count = p.length / 9;
   const flagged = new Uint8Array(count);
+  // Ortası gömülü olup bir ucu boşta kalan üçgenler de eklenmiş hâli.
+  const reaching = new Uint8Array(count);
   const limit = -Math.sin((settings.overhangAngle * Math.PI) / 180);
   for (let t = 0; t < count; t++) {
     const n = triangleCross(p, t);
@@ -21,13 +23,17 @@ export function checkOverhang(
     if (length < 1e-9 || n[2] / length >= limit - 1e-4) continue;
     const i = t * 9;
     if (Math.max(p[i + 2], p[i + 5], p[i + 8]) < settings.layerHeight) continue;
-    if (!isBuried(p, i, columns)) flagged[t] = 1;
+    if (!isBuried(p, i, columns, [-1])) flagged[t] = reaching[t] = 1;
+    else if (!isBuried(p, i, columns, [0, 1, 2])) reaching[t] = 1;
   }
 
-  const kept: number[] = [];
-  for (const region of groupRegions(p, topology, flagged)) {
-    if (region.area < MIN_OVERHANG_AREA || region.width < MIN_OVERHANG_WIDTH) continue;
-    for (const t of region.triangles) kept.push(t);
+  // İki küme ayrı süzülür: eklenen ince dilimler bir bölgenin ortalama enini düşürüp onu elemesin.
+  const kept = new Set<number>();
+  for (const set of [flagged, reaching]) {
+    for (const region of groupRegions(p, topology, set)) {
+      if (region.area < MIN_OVERHANG_AREA || region.width < MIN_OVERHANG_WIDTH) continue;
+      for (const t of region.triangles) kept.add(t);
+    }
   }
 
   const candidate = new Uint8Array(count);
@@ -63,12 +69,19 @@ export function checkOverhang(
   };
 }
 
-/** Yüzün hemen altı doluysa orası iç içe geçen iki parçanın birleşimidir, çıkıntı değil. */
-function isBuried(p: Triangles, i: number, columns: Columns): boolean {
-  const x = (p[i] + p[i + 3] + p[i + 6]) / 3;
-  const y = (p[i + 1] + p[i + 4] + p[i + 7]) / 3;
-  const z = (p[i + 2] + p[i + 5] + p[i + 8]) / 3;
-  return isSolid(columns, x, y, z - columns.cell * 0.75 - 0.02);
+/**
+ * Yüzün hemen altı doluysa orası iç içe geçen iki parçanın birleşimidir, çıkıntı değil.
+ * Yalnız ortasına bakmak yetmez: büyük bir üçgenin ortası duvarın üstüne, ucu boşluğa denk gelebilir.
+ * `points`: -1 üçgenin ortası, 0-2 o köşeye doğru yolun beşte dördü.
+ */
+function isBuried(p: Triangles, i: number, columns: Columns, points: number[]): boolean {
+  return points.every((corner) => {
+    const at = (axis: number) => {
+      const middle = (p[i + axis] + p[i + 3 + axis] + p[i + 6 + axis]) / 3;
+      return corner < 0 ? middle : middle * 0.2 + p[i + 3 * corner + axis] * 0.8;
+    };
+    return isSolid(columns, at(0), at(1), at(2) - columns.cell * 0.75 - 0.02);
+  });
 }
 
 /**

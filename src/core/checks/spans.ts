@@ -27,8 +27,17 @@ export interface Spans {
 
 const ANCHOR = -1;
 const FREE = -2;
-const LINES = [[1, 0], [0, 1], [1, 1], [1, -1]];
-const AROUND = [...LINES, ...LINES.map(([x, y]) => [-x, -y])];
+const AROUND = [[1, 0], [0, 1], [1, 1], [1, -1], [-1, 0], [0, -1], [-1, -1], [-1, 1]];
+/**
+ * Köprü 5°'de bir aranır, sonuç parçanın tablada nasıl döndüğüne bağlı kalmasın.
+ * Her doğrultu bir ana eksende hücre hücre ilerler, diğer eksen eğim kadar kayar.
+ */
+const LINES = Array.from({ length: 36 }, (_, k) => {
+  const a = (k * Math.PI) / 36;
+  const [x, y] = [Math.cos(a), Math.sin(a)];
+  const steep = Math.abs(y) > Math.abs(x);
+  return { steep, slope: steep ? x / y : y / x };
+});
 
 /**
  * Alt yüzü açı sınırını aşan sütun aralıklarını bitişik tavanlara ayırır ve her
@@ -90,8 +99,10 @@ export function measureSpans(columns: Columns, open: Uint8Array, maxStep: number
   };
 
   const span = new Float32Array(total).fill(Infinity);
-  // Komşuya 5, çapraza 7: tam sayıyla Öklid mesafesine yakın.
-  const distance = new Int32Array(total).fill(0x7fffffff);
+  // En yakın dayanak hücresine olan uzaklık ve ona giden vektör, hücre biriminde.
+  const distance = new Float32Array(total).fill(Infinity);
+  const offsetX = new Int32Array(total);
+  const offsetY = new Int32Array(total);
   const slack = cell / 2;
   const result: Spans = { support: [], area: 0, bridge: 0, reach: 0, floating: 0 };
   let passedBridge = 0;
@@ -100,44 +111,69 @@ export function measureSpans(columns: Columns, open: Uint8Array, maxStep: number
   for (const r of order) {
     const nodes = regions[r];
 
-    for (const [dx, dy] of LINES) {
-      const length = cell * Math.hypot(dx, dy);
+    for (const { steep, slope } of LINES) {
+      const length = cell * Math.hypot(1, slope);
+      // Izgara, bu eğimde her hücre tek bir doğruya düşecek biçimde bölünür.
+      const move = (i: number, way: 1 | -1) => {
+        const c = columnOf[i];
+        const at = steep ? Math.floor(c / nx) : c % nx;
+        const side = Math.round(slope * (at + way)) - Math.round(slope * at);
+        return steep ? step(i, side, way) : step(i, way, side);
+      };
       for (const first of nodes) {
-        if (step(first, -dx, -dy) !== ANCHOR) continue;
+        if (move(first, -1) !== ANCHOR) continue;
         const run = [first];
-        let next = step(first, dx, dy);
+        let next = move(first, 1);
         while (next >= 0) {
           run.push(next);
-          next = step(next, dx, dy);
+          next = move(next, 1);
         }
         if (next !== ANCHOR) continue;
         for (const i of run) span[i] = Math.min(span[i], run.length * length);
       }
     }
 
-    const buckets: number[][] = [];
-    const reachTo = (i: number, d: number) => {
-      if (d >= distance[i]) return;
-      distance[i] = d;
-      (buckets[d] ??= []).push(i);
-    };
-    for (const i of nodes) {
-      for (const [dx, dy] of AROUND) if (step(i, dx, dy) === ANCHOR) reachTo(i, dx && dy ? 7 : 5);
-    }
-    const anchored = buckets.length > 0;
-    for (let d = 0; d < buckets.length; d++) {
-      for (const i of buckets[d] ?? []) {
-        if (distance[i] !== d) continue;
+    // Dönük kenar ızgarada basamaklanır, doğru son bir iki hücrede dışarı kaçar.
+    // O hücreler hemen yanlarındaki açıklığı alır.
+    for (let pass = 0; pass < 2; pass++) {
+      const near = nodes.map((i) => {
+        let best = span[i];
         for (const [dx, dy] of AROUND) {
           const j = step(i, dx, dy);
-          if (j >= 0) reachTo(j, d + (dx && dy ? 7 : 5));
+          if (j >= 0) best = Math.min(best, span[j]);
+        }
+        return best;
+      });
+      nodes.forEach((i, at) => (span[i] = near[at]));
+    }
+
+    const buckets: number[][] = [];
+    const bucketOf = (d: number) => Math.floor(d * 4);
+    const reachTo = (i: number, x: number, y: number) => {
+      const d = Math.fround(Math.hypot(x, y));
+      if (d >= distance[i]) return;
+      distance[i] = d;
+      offsetX[i] = x;
+      offsetY[i] = y;
+      (buckets[bucketOf(d)] ??= []).push(i);
+    };
+    for (const i of nodes) {
+      for (const [dx, dy] of AROUND) if (step(i, dx, dy) === ANCHOR) reachTo(i, dx, dy);
+    }
+    const anchored = buckets.length > 0;
+    for (let b = 0; b < buckets.length; b++) {
+      for (const i of buckets[b] ?? []) {
+        if (bucketOf(distance[i]) !== b) continue;
+        for (const [dx, dy] of AROUND) {
+          const j = step(i, dx, dy);
+          if (j >= 0) reachTo(j, offsetX[i] - dx, offsetY[i] - dy);
         }
       }
     }
 
     const risky: number[] = [];
     for (const i of nodes) {
-      const reach = (distance[i] / 5) * cell;
+      const reach = distance[i] * cell;
       const bridged = span[i] <= BRIDGE_LIMIT + slack;
       const short = anchored && reach <= REACH_LIMIT + slack;
       if (bridged) passedBridge = Math.max(passedBridge, span[i]);
@@ -156,7 +192,7 @@ export function measureSpans(columns: Columns, open: Uint8Array, maxStep: number
     }
     for (const i of risky) {
       if (span[i] < Infinity) result.bridge = Math.max(result.bridge, span[i]);
-      else if (distance[i] < 0x7fffffff) result.reach = Math.max(result.reach, (distance[i] / 5) * cell);
+      else if (distance[i] < Infinity) result.reach = Math.max(result.reach, distance[i] * cell);
     }
   }
 

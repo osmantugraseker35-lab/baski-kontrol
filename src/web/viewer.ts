@@ -45,10 +45,13 @@ export class Viewer {
     this.scene.add(sky, sun, this.camera, this.plate);
 
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement!);
-    darkMode.addEventListener('change', () => {
+    const repaint = () => {
       this.buildPlate();
       this.paint();
-    });
+    };
+    darkMode.addEventListener('change', repaint);
+    // Tema düğmesi.
+    addEventListener('tema', repaint);
     canvas.addEventListener('keydown', (event) => this.onKey(event));
     this.resize();
   }
@@ -325,8 +328,13 @@ function bestDirection(normals: THREE.Vector3[]): THREE.Vector3 {
   return best;
 }
 
+let probe: HTMLElement | undefined;
+
+/** light-dark() özel değişkende çözülmeden durur, bir renk özelliğine verilip hesaplatılır. */
 function css(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  if (!probe) document.body.append((probe = Object.assign(document.createElement('i'), { hidden: true })));
+  probe.style.color = `var(${name})`;
+  return getComputedStyle(probe).color;
 }
 
 function cssColor(name: string): THREE.Color {

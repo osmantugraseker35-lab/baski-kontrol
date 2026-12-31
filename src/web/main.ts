@@ -39,6 +39,8 @@ interface BatchItem {
   failed?: FailCode;
 }
 let batch: BatchItem[] = [];
+/** Toplu listede bir dosyaya tanınan süre, ms. */
+const PATIENCE = 180_000;
 let batchWorker: Worker | null = null;
 /** Listeden açılan parçanın dosya içindeki sırası. */
 let wanted = 0;
@@ -177,8 +179,14 @@ async function runBatch(): Promise<void> {
 
 function summarise(target: Worker, name: string, data: Uint8Array): Promise<Response | null> {
   return new Promise((resolve) => {
-    target.onmessage = ({ data: response }: MessageEvent<Response>) => resolve(response);
-    target.onerror = () => resolve(null);
+    // Bellek yetmeyince tarayıcı işçiyi haber vermeden kapatabiliyor.
+    const timer = setTimeout(() => resolve(null), PATIENCE + data.length / 1e4);
+    const finish = (response: Response | null) => {
+      clearTimeout(timer);
+      resolve(response);
+    };
+    target.onmessage = ({ data: response }: MessageEvent<Response>) => finish(response);
+    target.onerror = () => finish(null);
     target.postMessage({ id: 0, kind: 'summary', name, data, settings } satisfies Request, [data.buffer]);
   });
 }
@@ -224,6 +232,7 @@ function render(): void {
     sample: t.sample,
     source: t.source,
     lang: t.switchLang,
+    tema: dark() ? t.lightTheme : t.darkTheme,
     'part-label': t.part,
     'printer-label': t.printer,
     'bed-label': t.bed,
@@ -259,6 +268,10 @@ function render(): void {
   $('lang').lang = lang === 'tr' ? 'en' : 'tr';
   printerSelect.options[0].textContent = t.choosePrinter;
   printerSelect.options[printerSelect.options.length - 1].textContent = t.custom;
+
+  // İş sürerken parça değişirse ya da aynı düğmeye yeniden basılırsa sonuç yanlış parçaya gider.
+  partSelect.disabled = busy;
+  for (const id of ['orient', 'apply-turn', 'apply-scale', 'download', 'report']) $<HTMLButtonElement>(id).disabled = busy;
 
   const part = parts[partIndex];
   const open = parts.length > 0 || batch.length > 0;
@@ -356,14 +369,26 @@ interface Row {
   pick: (() => void) | null;
 }
 
+/** Uzantısız ad; aynı addan birden çoksa uzantısıyla, o da aynıysa sıra numarasıyla. */
+function batchNames(): string[] {
+  const short = (name: string) => name.replace(/\.(stl|3mf)$/i, '');
+  const full = batch.map(({ file }) => file.name);
+  return full.map((name, at) => {
+    if (full.filter((other) => short(other).toLowerCase() === short(name).toLowerCase()).length < 2) return short(name);
+    const same = full.filter((other) => other === name).length;
+    return same < 2 ? name : `${name} (${full.slice(0, at + 1).filter((other) => other === name).length})`;
+  });
+}
+
 function renderBatch(): void {
   const t = STRINGS[lang];
   const rank = { unreadable: 0, error: 1, warn: 2, ok: 3, waiting: 4 };
+  const names = batchNames();
   const rows = batch.flatMap((item, file): Row[] => {
-    const name = item.file.name.replace(/\.(stl|3mf)$/i, '');
+    const name = names[file];
     if (item.failed) {
       const text = item.failed === 'crash' ? t.crash : LOAD_ERROR[lang][item.failed];
-      return [{ key: `${file}`, name: item.file.name, state: 'unreadable', label: t.unreadable, text, pick: null }];
+      return [{ key: `${file}`, name, state: 'unreadable', label: t.unreadable, text, pick: null }];
     }
     if (!item.parts) return [{ key: `${file}`, name, state: 'waiting', label: t.waiting, text: '', pick: null }];
     return item.parts.map((part, index) => {
@@ -592,7 +617,7 @@ $('resize').onsubmit = (event) => {
   event.preventDefault();
   const input = $<HTMLInputElement>('scale');
   const factor = input.valueAsNumber / 100;
-  if (!input.checkValidity() || factor === 1) return;
+  if (busy || !input.checkValidity() || factor === 1) return;
   input.value = '100';
   changed.add(partIndex);
   suggestion = null;
@@ -624,6 +649,19 @@ $('report').onclick = () => {
   link.download = `${fileName.replace(/\.[^.]+$/, '')}-rapor.txt`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+function dark(): boolean {
+  const chosen = document.documentElement.dataset.tema;
+  return chosen ? chosen === 'koyu' : systemDark.matches;
+}
+systemDark.addEventListener('change', render);
+$('tema').onclick = () => {
+  const next = dark() ? 'acik' : 'koyu';
+  document.documentElement.dataset.tema = next;
+  store('tema', next);
+  render();
+  dispatchEvent(new Event('tema'));
 };
 $('lang').onclick = () => {
   lang = lang === 'tr' ? 'en' : 'tr';

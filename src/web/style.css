@@ -1,20 +1,21 @@
+/* Renkler açık ve koyu temada. */
 :root {
   color-scheme: light dark;
-  --stage: #d7dcda;
-  --panel: #f5f7f6;
-  --ink: #1b2120;
-  --soft: #515b58;
-  --line: #ccd3d0;
-  --hover: #e6ebe9;
-  --selected: #1b2120;
-  --selected-ink: #f5f7f6;
-  --error: #b3261a;
-  --warn: #855000;
+  --stage: light-dark(#d7dcda, #111514);
+  --panel: light-dark(#f5f7f6, #1a1f1e);
+  --ink: light-dark(#1b2120, #e6ebe8);
+  --soft: light-dark(#515b58, #a3afab);
+  --line: light-dark(#ccd3d0, #343c3a);
+  --hover: light-dark(#e6ebe9, #252c2a);
+  --selected: light-dark(#1b2120, #e6ebe8);
+  --selected-ink: light-dark(#f5f7f6, #1a1f1e);
+  --error: light-dark(#b3261a, #ff8a78);
+  --warn: light-dark(#855000, #f2b04c);
   /* Sahnedeki renkler viewer.ts tarafından okunur. */
-  --plate: #33393a;
-  --plate-line: #4c5455;
+  --plate: light-dark(#33393a, #272d2e);
+  --plate-line: light-dark(#4c5455, #3a4243);
   --plate-mark: #d6ad55;
-  --model: #e3e6e2;
+  --model: light-dark(#e3e6e2, #cdd2ce);
   --mark-error: #dd3a24;
   --mark-warn: #f09a1a;
   font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
@@ -22,21 +23,18 @@
   line-height: 1.45;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --stage: #111514;
-    --panel: #1a1f1e;
-    --ink: #e6ebe8;
-    --soft: #a3afab;
-    --line: #343c3a;
-    --hover: #252c2a;
-    --selected: #e6ebe8;
-    --selected-ink: #1a1f1e;
-    --error: #ff8a78;
-    --warn: #f2b04c;
-    --plate: #272d2e;
-    --plate-line: #3a4243;
-    --model: #cdd2ce;
+:root[data-tema='acik'] {
+  color-scheme: light;
+}
+
+:root[data-tema='koyu'] {
+  color-scheme: dark;
+}
+
+@media print {
+  :root,
+  :root[data-tema] {
+    color-scheme: light;
   }
 }
 
