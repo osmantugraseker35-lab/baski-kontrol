@@ -1,30 +1,112 @@
 # Print Check
 
-[Download Print Check for Windows](https://github.com/osmantugraseker35-lab/print-check/releases/latest/download/print-check.exe) · [Türkçe](#baski-kontrol)
+Checks STL and 3MF files for problems before 3D printing.
+
+**[Open in the browser](https://osmantugraseker35-lab.github.io/print-check/?lang=en)** · **[Download for Windows](https://github.com/osmantugraseker35-lab/print-check/releases/latest/download/print-check.exe)**
+
+English · [Türkçe](#baski-kontrol)
+
+![Print Check](docs/screenshot-en.webp)
+
+It checks STL and 3MF files before 3D printing, marks the trouble spots on the model and says what to do. The check runs inside the browser and the file is not uploaded anywhere.
+
+The page opens in English; the button at the top switches to Turkish. In Turkish the app is called baski-kontrol.
+
+It also works without internet: download the repository (**Code → Download ZIP**) and double-click `index.html`.
 
 **Still on `baski-kontrol.exe` (1.1.0 or older)?** Download `print-check.exe` once by hand. Those versions cannot update themselves after the rename. Your settings are kept.
 
-Checks STL and 3MF files before 3D printing: open meshes, flipped faces, thin walls, loose parts, islands, overhangs, bed fit and bed contact. It also searches for the orientation that needs the least support. Runs in the [browser](https://osmantugraseker35-lab.github.io/print-check/) (opens in English, the button at the top switches to Turkish) or on the command line:
+## What it looks for
+
+| Check | What it finds |
+|---|---|
+| Scale | A model exported in metres or inches |
+| Bed fit | The printer's build volume, rotating around Z if needed |
+| Open surface | Holes in the mesh |
+| Non-manifold edge | Edges shared by more than two faces |
+| Flipped face | Triangles facing inward |
+| Thin wall | Walls narrower than two lines, surfaces thinner than two layers |
+| Loose part | Parts that never touch the body |
+| Island | Places whose first layer lands on empty space |
+| Overhang | Surfaces past the angle limit and the support volume under them |
+| Bed contact | A base that is small for the height |
+
+It also searches for the print orientation that needs less support and gives you the rotated STL.
+
+## Command line
+
+Needs Node.js 22 or newer.
 
 ```bash
 npx github:osmantugraseker35-lab/print-check model.stl --dil en
 ```
 
-The geometry core is plain TypeScript with no 3D library. It samples the model into vertical columns using winding numbers, finds islands from column starts, and measures wall thickness with rays through a bounding volume hierarchy.
+`--dil en` gives the output in English; the default is Turkish. The exit code is 1 if there is an error that must be fixed, so it can be used in CI. `--json` gives the result as JSON, `--yon` searches for a print orientation, and `--help` lists all options.
+
+## How it works
+
+**Columns.** The model is split into 0.2 mm columns perpendicular to the bed ([columns.ts](src/core/columns.ts)). In each column the surface intersections are sorted by height and the winding number is kept: a face looking down enters material, a face looking up leaves it. Where the number is not zero, the column is solid. Overlapping parts become one volume this way, with no separate union step.
+
+So that two triangles sharing an edge do not count the same point twice, the edge test orders the endpoints by vertex index. The rounding error comes out the same in both triangles.
+
+**Islands.** An island can only be born at a layer where a new column interval starts. So not all layers are scanned: only the intervals starting at that layer are grouped with their neighbours and checked for anything touching from the layer below ([support.ts](src/core/checks/support.ts)).
+
+**Thin walls.** A ray is cast inward from the surface and the distance to the opposite face is measured ([walls.ts](src/core/checks/walls.ts)). Ray queries are sped up with a bounding volume hierarchy. The limit changes with the slope of the surface, because the nozzle width decides a vertical wall and the layer height a horizontal one.
+
+**Print orientation.** The largest flat faces of the part are laid on the bed in turn, the support volume is computed for each pose and the smallest is chosen ([orient.ts](src/core/orient.ts)).
+
+The core ([src/core](src/core)) is independent of the screen and uses no 3D library. The web page calls it in a Web Worker, the command line calls it directly.
+
+## Results on real parts
+
+Tried on 245 parts from my own scale models, 1.9 million triangles in total:
+
+| Result | Parts |
+|---|---|
+| Ready to print | 74 |
+| Warnings | 169 |
+| Needs fixing | 2 |
+
+The most useful finding came from the bow hull of TCG Anadolu: the tips of eight support triangles under the deck did not touch the hull and started 0.4-1.3 mm in the air. On screen they looked attached.
+
+Checking the largest part, 214 thousand triangles, takes about 2.6 seconds.
+
+## Limits
+
+- Short bridges supported at both ends also count as overhangs. Most printers print them without support.
+- Details smaller than the column spacing (0.2 mm, wider on large parts) can be missed.
+- The support volume is all the space under the overhang. A slicer will use less material.
+
+## Development
+
+```bash
+npm install
+npm run dev      # web interface
+npm test         # tests
+npm run build    # command line and web output
+```
+
+The tests use shapes whose result can be computed by hand: box, cone, nested and loose parts.
+
+## License
+
+The code is [MIT](LICENSE) licensed. The sample model `public/altay-kule.stl` comes from the [Altay_3D_Maket](https://github.com/osmantugraseker35-lab/Altay_3D_Maket) repository and is licensed CC BY 4.0.
 
 ---
 
 # baski-kontrol
 
+STL ve 3MF dosyalarını 3D baskıdan önce sorunlara karşı kontrol eder.
+
+**[Tarayıcıda aç](https://osmantugraseker35-lab.github.io/print-check/?lang=tr)** · **[Windows için indir](https://github.com/osmantugraseker35-lab/print-check/releases/latest/download/print-check.exe)**
+
+[English](#print-check) · Türkçe
+
+![Print Check, Türkçe arayüz](docs/screenshot-tr.webp)
+
 STL ve 3MF dosyalarını 3D baskıdan önce kontrol eder. Sorunlu yerleri modelin üstünde gösterir, ne yapılacağını yazar.
 
-[**Tarayıcıda dene**](https://osmantugraseker35-lab.github.io/print-check/?lang=tr)
-
-[Windows için print-check.exe](https://github.com/osmantugraseker35-lab/print-check/releases/latest/download/print-check.exe)
-
 **Hâlâ `baski-kontrol.exe` (1.1.0 ya da eskisi) kullanıyorsanız** `print-check.exe` dosyasını bir kez elle indirin. O sürümler ad değişikliğinden sonra kendini güncelleyemiyor. Ayarlarınız kalır.
-
-![Altay kulesinde bulunan ince duvarlar ve çıkıntılar](docs/ekran.jpg)
 
 Kontrol tarayıcının içinde yapılır, dosya hiçbir yere yüklenmez.
 
