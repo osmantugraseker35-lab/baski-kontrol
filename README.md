@@ -1,10 +1,28 @@
 # Print Check
 
-[Download Print Check for Windows](https://github.com/osmantugraseker35-lab/print-check/releases/latest/download/print-check.exe)
+[Download Print Check for Windows](https://github.com/osmantugraseker35-lab/print-check/releases/latest/download/print-check.exe) · [Türkçe](#baski-kontrol)
+
+**Still on `baski-kontrol.exe` (1.1.0 or older)?** Download `print-check.exe` once by hand. Those versions cannot update themselves after the rename. Your settings are kept.
+
+Checks STL and 3MF files before 3D printing: open meshes, flipped faces, thin walls, loose parts, islands, overhangs, bed fit and bed contact. It also searches for the orientation that needs the least support. Runs in the [browser](https://osmantugraseker35-lab.github.io/print-check/) (opens in English, the button at the top switches to Turkish) or on the command line:
+
+```bash
+npx github:osmantugraseker35-lab/print-check model.stl --dil en
+```
+
+The geometry core is plain TypeScript with no 3D library. It samples the model into vertical columns using winding numbers, finds islands from column starts, and measures wall thickness with rays through a bounding volume hierarchy.
+
+---
+
+# baski-kontrol
 
 STL ve 3MF dosyalarını 3D baskıdan önce kontrol eder. Sorunlu yerleri modelin üstünde gösterir, ne yapılacağını yazar.
 
-[**Tarayıcıda dene**](https://osmantugraseker35-lab.github.io/print-check/) · [English](#english)
+[**Tarayıcıda dene**](https://osmantugraseker35-lab.github.io/print-check/?lang=tr)
+
+[Windows için print-check.exe](https://github.com/osmantugraseker35-lab/print-check/releases/latest/download/print-check.exe)
+
+**Hâlâ `baski-kontrol.exe` (1.1.0 ya da eskisi) kullanıyorsanız** `print-check.exe` dosyasını bir kez elle indirin. O sürümler ad değişikliğinden sonra kendini güncelleyemiyor. Ayarlarınız kalır.
 
 ![Altay kulesinde bulunan ince duvarlar ve çıkıntılar](docs/ekran.jpg)
 
@@ -34,7 +52,7 @@ Ayrıca daha az destek isteyen baskı yönünü arar ve döndürülmüş STL'yi 
 Node.js 22 ya da üstü gerekir.
 
 ```bash
-npx github:osmantugraseker35-lab/baski-kontrol model.stl
+npx github:osmantugraseker35-lab/print-check model.stl
 ```
 
 ```
@@ -94,16 +112,6 @@ npm run build    # komut satırı ve web çıktısı
 ```
 
 Testler sonucu elle hesaplanabilen şekillerle yapılır: kutu, koni, iç içe geçmiş ve kopuk parçalar.
-
-## English
-
-Checks STL and 3MF files before 3D printing: open meshes, flipped faces, thin walls, loose parts, islands, overhangs, bed fit and bed contact. It also searches for the orientation that needs the least support. Runs in the [browser](https://osmantugraseker35-lab.github.io/print-check/) (switch to English at the top right) or on the command line:
-
-```bash
-npx github:osmantugraseker35-lab/baski-kontrol model.stl --dil en
-```
-
-The geometry core is plain TypeScript with no 3D library. It samples the model into vertical columns using winding numbers, finds islands from column starts, and measures wall thickness with rays through a bounding volume hierarchy.
 
 ## Lisans
 

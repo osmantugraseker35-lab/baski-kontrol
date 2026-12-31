@@ -1,6 +1,9 @@
 import type { Lang } from '../core/messages.js';
 
 const tr = {
+  name: 'baski-kontrol',
+  pageTitle: 'baski-kontrol — STL ve 3MF dosyalarını basmadan önce kontrol et',
+  pageDescription: 'STL ve 3MF dosyalarını 3D baskıdan önce ince duvar, çıkıntı, açık kenar, tablaya sığma ve filament için kontrol eder.',
   tagline: 'STL ya da 3MF dosyanı basmadan önce kontrol et.',
   drop: 'Dosyayı buraya bırak ya da seç. Kontrol tarayıcında yapılır, dosya hiçbir yere yüklenmez.',
   choose: 'Dosya seç',
@@ -59,6 +62,9 @@ const tr = {
 };
 
 const en: typeof tr = {
+  name: 'Print Check',
+  pageTitle: 'Print Check — Inspect STL and 3MF files before printing',
+  pageDescription: 'Check STL and 3MF models for thin walls, overhangs, open edges, bed fit and filament use before printing.',
   tagline: 'Check your STL or 3MF before you print it.',
   drop: 'Drop a file here or choose one. It is checked in your browser and never uploaded.',
   choose: 'Choose file',

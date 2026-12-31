@@ -223,10 +223,16 @@ function select(finding: Finding | null): void {
   render();
 }
 
+/** 3MF'te adı olmayan parçaya çekirdek "Parça 2" der, ekranda seçili dile çevrilir. */
+function partName(name: string): string {
+  return name.replace(/^Parça (?=\d+$)/, `${STRINGS[lang].part} `);
+}
+
 function render(): void {
   const t = STRINGS[lang];
   document.documentElement.lang = lang;
   const texts: Record<string, string> = {
+    name: t.name,
     tagline: t.tagline,
     'drop-text': t.drop,
     choose: parts.length ? t.chooseOther : t.choose,
@@ -266,6 +272,9 @@ function render(): void {
   };
   for (const [id, text] of Object.entries(texts)) $(id).textContent = text;
   $('view').setAttribute('aria-label', t.viewer);
+  document.title = t.pageTitle;
+  const described = document.querySelector<HTMLMetaElement>('meta[name=description]');
+  if (described) described.content = t.pageDescription;
   $('lang').lang = lang === 'tr' ? 'en' : 'tr';
   printerSelect.options[0].textContent = t.choosePrinter;
   printerSelect.options[printerSelect.options.length - 1].textContent = t.custom;
@@ -309,7 +318,7 @@ function renderReport({ report }: CheckedPart): void {
   partSelect.replaceChildren(
     ...parts.map(({ report: r }, i) => {
       const level = r.level === 'ok' ? '' : ` (${t[r.level].toLocaleLowerCase(lang)})`;
-      return new Option(`${r.name}${level}`, String(i), false, i === partIndex);
+      return new Option(`${partName(r.name)}${level}`, String(i), false, i === partIndex);
     }),
   );
   const fit = report.findings.find((f) => f.id === 'bed-fit')!;
@@ -320,7 +329,7 @@ function renderReport({ report }: CheckedPart): void {
   $('fit').textContent = fitText(fit);
   const { x, y, z } = report.size;
   $('facts').textContent =
-    `${report.name}: ${n(x)} x ${n(y)} x ${n(z)} mm, ${n(report.volumeCm3)} cm³, ${n(report.triangleCount, 0)} ${t.triangles}`;
+    `${partName(report.name)}: ${n(x)} x ${n(y)} x ${n(z)} mm, ${n(report.volumeCm3)} cm³, ${n(report.triangleCount, 0)} ${t.triangles}`;
 
   const order = { error: 0, warn: 1, ok: 2 };
   const problems = findings.filter((f) => f.level !== 'ok').sort((a, b) => order[a.level] - order[b.level]);
@@ -399,7 +408,7 @@ function renderBatch(): void {
       const text = [fit && fitText(fit), titles.join(', ')].filter(Boolean).join(' ');
       return {
         key: `${file}-${index}`,
-        name: item.parts!.length > 1 ? `${name}: ${part.name}` : name,
+        name: item.parts!.length > 1 ? `${name}: ${partName(part.name)}` : name,
         state: level,
         label: level === 'ok' ? t.ready : t[level],
         text,
@@ -596,7 +605,7 @@ $('download').onclick = () => {
   const { report, triangles } = parts[partIndex];
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([writeStl(triangles)], { type: 'model/stl' }));
-  link.download = `${report.name}-duzenlenmis.stl`;
+  link.download = `${partName(report.name)}-${lang === 'tr' ? 'duzenlenmis' : 'edited'}.stl`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
@@ -633,7 +642,7 @@ $('report').onclick = () => {
     const { x, y, z } = report.size;
     const n = (value: number) => formatNumber(value, lang, 1);
     return [
-      report.name,
+      partName(report.name),
       VERDICT[lang][worst(shown(report.findings).map((f) => f.level))],
       `${n(x)} x ${n(y)} x ${n(z)} mm, ${n(report.volumeCm3)} cm³`,
       usageText(part),
@@ -647,7 +656,7 @@ $('report').onclick = () => {
   });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/plain' }));
-  link.download = `${fileName.replace(/\.[^.]+$/, '')}-rapor.txt`;
+  link.download = `${fileName.replace(/\.[^.]+$/, '')}-${lang === 'tr' ? 'rapor' : 'report'}.txt`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
