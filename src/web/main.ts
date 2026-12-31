@@ -18,7 +18,8 @@ const printerSelect = $<HTMLSelectElement>('printer');
 const partSelect = $<HTMLSelectElement>('part');
 const fileInput = $<HTMLInputElement>('file');
 
-let lang: Lang = stored('lang') === 'tr' ? 'tr' : 'en';
+const requestedLang = new URLSearchParams(location.search).get('lang');
+let lang: Lang = requestedLang === 'tr' || (requestedLang !== 'en' && stored('lang') === 'tr') ? 'tr' : 'en';
 let settings = loadSettings();
 let parts: CheckedPart[] = [];
 let partIndex = 0;
