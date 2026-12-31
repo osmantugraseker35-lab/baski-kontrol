@@ -33,7 +33,16 @@ const tr = {
   switchLang: 'English',
   orient: 'Daha iyi baskı yönü ara',
   applyTurn: 'Bu yöne döndür',
-  download: 'Döndürülmüş STL indir',
+  download: 'Değişen STL indir',
+  scale: 'Büyüt, küçült (%)',
+  applyScale: 'Uygula',
+  usageTitle: 'Ne kadar gider',
+  material: 'Malzeme',
+  infill: 'Doluluk (%)',
+  price: 'Kilo fiyatı (TL)',
+  usage: (grams: string, metres: string, cost: string) => `Yaklaşık ${grams} g, ${metres} m filament${cost && `, ${cost} TL`}.`,
+  usageNote: 'İki duvarla hesaplanır, destek dahil değildir. Kesin sayıyı dilimleyici verir.',
+  report: 'Raporu indir',
 };
 
 const en: typeof tr = {
@@ -69,7 +78,16 @@ const en: typeof tr = {
   switchLang: 'Türkçe',
   orient: 'Find a better orientation',
   applyTurn: 'Rotate it this way',
-  download: 'Download rotated STL',
+  download: 'Download changed STL',
+  scale: 'Resize (%)',
+  applyScale: 'Apply',
+  usageTitle: 'Material needed',
+  material: 'Material',
+  infill: 'Infill (%)',
+  price: 'Price per kg',
+  usage: (grams: string, metres: string, cost: string) => `About ${grams} g, ${metres} m of filament${cost && `, costs ${cost}`}.`,
+  usageNote: 'Assumes two walls and no supports. Your slicer gives the exact number.',
+  report: 'Download report',
 };
 
 export const STRINGS: Record<Lang, typeof tr> = { tr, en };

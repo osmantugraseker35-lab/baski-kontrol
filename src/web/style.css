@@ -285,6 +285,31 @@ h2[data-level='error'] {
   margin-top: 16px;
 }
 
+.resize {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.resize .field {
+  width: 10rem;
+}
+
+.note {
+  margin-top: 8px;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+#usage-text {
+  margin: 8px 0 12px;
+}
+
+#report {
+  margin-top: 16px;
+}
+
 #suggestion:not(:empty) {
   margin-bottom: 12px;
 }

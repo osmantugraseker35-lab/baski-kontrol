@@ -1,5 +1,6 @@
 import { gunzipSync } from 'fflate';
 import { describe, describeOrientation, formatNumber, LOAD_ERROR, VERDICT, type Lang } from '../core/messages.js';
+import { MATERIALS, type Material, type Spool, surfaceArea, usage } from '../core/material.js';
 import { PRINTERS } from '../core/printers.js';
 import { writeStl } from '../core/stl.js';
 import { DEFAULT_SETTINGS, type Finding, type Settings } from '../core/types.js';
@@ -21,7 +22,9 @@ let parts: CheckedPart[] = [];
 let partIndex = 0;
 let selected: Finding | null = null;
 let suggestion: Suggestion | null = null;
-const rotated = new Set<number>();
+/** Döndürülen ya da boyutu değişen parçalar. */
+const changed = new Set<number>();
+let spool = loadSpool();
 let fileName = '';
 let problem: Extract<Response, { ok: false }>['code'] | 'sample' | null = null;
 let busy = false;
@@ -72,7 +75,7 @@ function send(request: Request, transfer: Transferable[] = []): void {
 function open(name: string, data: Uint8Array): void {
   fileName = name;
   parts = [];
-  rotated.clear();
+  changed.clear();
   send({ id: ++lastRequest, kind: 'open', name, data, settings }, [data.buffer]);
 }
 
@@ -135,6 +138,14 @@ function render(): void {
     orient: t.orient,
     'apply-turn': t.applyTurn,
     download: t.download,
+    'scale-label': t.scale,
+    'apply-scale': t.applyScale,
+    'usage-title': t.usageTitle,
+    'material-label': t.material,
+    'infill-label': t.infill,
+    'price-label': t.price,
+    'usage-note': t.usageNote,
+    report: t.report,
     suggestion: suggestion ? describeOrientation(suggestion, lang) : '',
     'no-webgl': t.noWebgl,
     'drop-target': t.dropHere,
@@ -151,7 +162,16 @@ function render(): void {
   $('sample').hidden = parts.length > 0;
   $('result').hidden = !part;
   $('result').setAttribute('aria-busy', String(busy));
-  if (part) renderReport(part);
+  if (part) {
+    renderReport(part);
+    $('usage-text').textContent = usageText(part);
+  }
+}
+
+function usageText({ report, triangles }: CheckedPart): string {
+  const { grams, metres, cost } = usage(report.volumeCm3, surfaceArea(triangles), settings.nozzle, spool);
+  const n = (value: number) => formatNumber(value, lang, value < 10 ? 1 : 0);
+  return STRINGS[lang].usage(n(grams), n(metres), spool.price ? n(cost) : '');
 }
 
 function problemText(): string {
@@ -186,7 +206,7 @@ function renderReport({ report }: CheckedPart): void {
   $('show-all').hidden = !selected;
   $('orient').hidden = suggestion !== null;
   $('apply-turn').hidden = !suggestion?.best;
-  $('download').hidden = !rotated.has(partIndex);
+  $('download').hidden = !changed.has(partIndex);
   $('clean').hidden = passed.length === 0;
   $('clean-title').textContent = t.clean(passed.length);
   $('passed').replaceChildren(
@@ -248,6 +268,16 @@ function loadSettings(): Settings {
   return structuredClone(DEFAULT_SETTINGS);
 }
 
+function loadSpool(): Spool {
+  try {
+    const saved = JSON.parse(stored('spool') ?? '') as Spool;
+    if (saved.material in MATERIALS && saved.infill >= 0 && saved.infill <= 100 && saved.price >= 0) return saved;
+  } catch {
+    // Kayıt yok ya da bozuk.
+  }
+  return { material: 'PLA', infill: 15, price: 0 };
+}
+
 function field(name: string): HTMLInputElement {
   return form.elements.namedItem(name) as HTMLInputElement;
 }
@@ -305,14 +335,63 @@ $('orient').onclick = () => send({ id: ++lastRequest, kind: 'orient', part: part
 $('apply-turn').onclick = () => {
   if (!suggestion?.best) return;
   const { x, y } = suggestion.best;
-  rotated.add(partIndex);
+  changed.add(partIndex);
   send({ id: ++lastRequest, kind: 'rotate', part: partIndex, x, y, settings });
 };
 $('download').onclick = () => {
   const { report, triangles } = parts[partIndex];
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([writeStl(triangles)], { type: 'model/stl' }));
-  link.download = `${report.name}-dondurulmus.stl`;
+  link.download = `${report.name}-duzenlenmis.stl`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+const spoolForm = $<HTMLFormElement>('spool');
+const spoolField = (name: string) => spoolForm.elements.namedItem(name) as HTMLInputElement;
+$('material').append(...Object.keys(MATERIALS).map((name) => new Option(name)));
+spoolField('material').value = spool.material;
+spoolField('infill').value = String(spool.infill);
+spoolField('price').value = spool.price ? String(spool.price) : '';
+spoolForm.oninput = () => {
+  if (!spoolForm.checkValidity()) return;
+  spool = { material: spoolField('material').value as Material, infill: spoolField('infill').valueAsNumber, price: spoolField('price').valueAsNumber || 0 };
+  store('spool', JSON.stringify(spool));
+  if (parts.length) $('usage-text').textContent = usageText(parts[partIndex]);
+};
+spoolForm.onsubmit = (event) => event.preventDefault();
+
+$('resize').onsubmit = (event) => {
+  event.preventDefault();
+  const input = $<HTMLInputElement>('scale');
+  const factor = input.valueAsNumber / 100;
+  if (!input.checkValidity() || factor === 1) return;
+  input.value = '100';
+  changed.add(partIndex);
+  suggestion = null;
+  send({ id: ++lastRequest, kind: 'scale', part: partIndex, factor, settings });
+};
+
+$('report').onclick = () => {
+  const lines = parts.flatMap((part) => {
+    const { report } = part;
+    const { x, y, z } = report.size;
+    const n = (value: number) => formatNumber(value, lang, 1);
+    return [
+      report.name,
+      VERDICT[lang][report.level],
+      `${n(x)} x ${n(y)} x ${n(z)} mm, ${n(report.volumeCm3)} cm³`,
+      usageText(part),
+      ...report.findings.map((finding) => {
+        const { title, text, fix } = describe(finding, lang);
+        const level = finding.level === 'ok' ? '' : ` (${STRINGS[lang][finding.level]})`;
+        return `- ${title}${level}: ${text} ${fix}`.trimEnd();
+      }),
+      '',
+    ];
+  });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/plain' }));
+  link.download = `${fileName.replace(/\.[^.]+$/, '')}-rapor.txt`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };

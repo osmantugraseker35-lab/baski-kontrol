@@ -53,11 +53,26 @@
             <button type="button" class="button quiet" id="apply-turn"></button>
             <button type="button" class="button quiet" id="download"></button>
           </div>
+          <form class="resize" id="resize">
+            <label class="field"><span id="scale-label"></span><input type="number" id="scale" min="1" max="100000" step="any" value="100" required /></label>
+            <button type="submit" class="button quiet" id="apply-scale"></button>
+          </form>
         </div>
+        <details id="usage" open>
+          <summary id="usage-title"></summary>
+          <p id="usage-text" role="status"></p>
+          <form class="row" id="spool">
+            <label class="field"><span id="material-label"></span><select id="material" name="material"></select></label>
+            <label class="field"><span id="infill-label"></span><input type="number" name="infill" min="0" max="100" step="1" required /></label>
+            <label class="field"><span id="price-label"></span><input type="number" name="price" min="0" max="100000" step="any" /></label>
+          </form>
+          <p class="note" id="usage-note"></p>
+        </details>
         <details id="clean">
           <summary id="clean-title"></summary>
           <ul class="passed" id="passed"></ul>
         </details>
+        <button type="button" class="button quiet" id="report"></button>
       </section>
 
       <details class="settings" id="settings">

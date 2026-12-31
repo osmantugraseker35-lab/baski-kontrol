@@ -6,7 +6,8 @@ export type Request =
   | { id: number; kind: 'open'; name: string; data: Uint8Array; settings: Settings }
   | { id: number; kind: 'recheck'; settings: Settings }
   | { id: number; kind: 'orient'; part: number; settings: Settings }
-  | { id: number; kind: 'rotate'; part: number; x: number; y: number; settings: Settings };
+  | { id: number; kind: 'rotate'; part: number; x: number; y: number; settings: Settings }
+  | { id: number; kind: 'scale'; part: number; factor: number; settings: Settings };
 
 export interface CheckedPart {
   report: Report;

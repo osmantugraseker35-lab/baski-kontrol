@@ -20,6 +20,10 @@ self.onmessage = ({ data: request }: MessageEvent<Request>) => {
       const part = parts[request.part];
       parts[request.part] = { ...part, triangles: dropToBed(rotate(part.triangles, request.x, request.y)) };
     }
+    if (request.kind === 'scale') {
+      const part = parts[request.part];
+      parts[request.part] = { ...part, triangles: dropToBed(part.triangles.map((value) => value * request.factor)) };
+    }
     response =
       request.kind === 'orient'
         ? { id: request.id, ok: true, suggestion: suggestOrientation(parts[request.part].triangles, request.settings) }
