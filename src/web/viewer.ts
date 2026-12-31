@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Finding } from '../core/types.js';
+import { SoftwareRenderer, type Pen } from './software.js';
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const darkMode = matchMedia('(prefers-color-scheme: dark)');
 
 /** Modeli baskı tablasının üstünde gösterir. Yalnızca bir şey değişince çizer. */
 export class Viewer {
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly renderer: THREE.WebGLRenderer | SoftwareRenderer;
+  private readonly lights: THREE.Light[];
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
   private readonly controls: OrbitControls;
@@ -22,8 +24,13 @@ export class Viewer {
   private flight = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    const context = canvas.getContext('webgl2', { antialias: true });
+    if (context) {
+      this.renderer = new THREE.WebGLRenderer({ canvas, context });
+      this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    } else {
+      this.renderer = new SoftwareRenderer(canvas);
+    }
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.addEventListener('change', () => this.draw());
@@ -31,8 +38,11 @@ export class Viewer {
 
     const sun = new THREE.DirectionalLight(0xffffff, 1.7);
     sun.position.set(-0.5, -0.8, 1);
-    this.camera.add(new THREE.DirectionalLight(0xffffff, 1.1));
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f8c, 1.2), sun, this.camera, this.plate);
+    const lamp = new THREE.DirectionalLight(0xffffff, 1.1);
+    const sky = new THREE.HemisphereLight(0xffffff, 0x8a8f8c, 1.2);
+    this.lights = [sun, lamp, sky];
+    this.camera.add(lamp);
+    this.scene.add(sky, sun, this.camera, this.plate);
 
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement!);
     darkMode.addEventListener('change', () => {
@@ -206,8 +216,9 @@ export class Viewer {
         child.material.dispose();
       }
     }
+    if (this.renderer instanceof SoftwareRenderer) return;
     const { x, y } = this.bed;
-    const texture = new THREE.CanvasTexture(this.drawPlate());
+    const texture = new THREE.CanvasTexture(this.plateTexture());
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     const surface = new THREE.Mesh(new THREE.PlaneGeometry(x, y), new THREE.MeshBasicMaterial({ map: texture }));
@@ -220,8 +231,7 @@ export class Viewer {
     this.plate.add(surface, outline);
   }
 
-  /** 10 mm kareler, kenarda cetvel, ön kenarda yazıcının adı. */
-  private drawPlate(): HTMLCanvasElement {
+  private plateTexture(): HTMLCanvasElement {
     const { x, y } = this.bed;
     const scale = 2048 / Math.max(x, y);
     const canvas = document.createElement('canvas');
@@ -230,27 +240,37 @@ export class Viewer {
     const g = canvas.getContext('2d')!;
     g.fillStyle = css('--plate');
     g.fillRect(0, 0, canvas.width, canvas.height);
-    const mark = css('--plate-mark');
-    const line = (x0: number, y0: number, x1: number, y1: number, color: string, width: number) => {
-      g.strokeStyle = color;
-      g.lineWidth = width;
-      g.beginPath();
-      g.moveTo(x0 * scale, (y - y0) * scale);
-      g.lineTo(x1 * scale, (y - y1) * scale);
-      g.stroke();
-    };
-    for (let i = 10; i < x; i += 10) line(i, 0, i, y, css('--plate-line'), i % 50 ? 1.5 : 3.5);
-    for (let i = 10; i < y; i += 10) line(0, i, x, i, css('--plate-line'), i % 50 ? 1.5 : 3.5);
-    g.fillStyle = mark;
+    g.fillStyle = css('--plate-mark');
     g.font = `600 ${5 * scale}px system-ui, sans-serif`;
-    g.textBaseline = 'alphabetic';
-    for (let i = 10; i < x; i += 10) line(i, 0, i, i % 50 ? 2 : 4, mark, 2.5);
-    for (let i = 10; i < y; i += 10) line(0, i, i % 50 ? 2 : 4, i, mark, 2.5);
-    for (let i = 50; i < x; i += 50) g.fillText(String(i), (i + 1.2) * scale, (y - 2) * scale);
-    for (let i = 50; i < y; i += 50) g.fillText(String(i), 5.5 * scale, (y - i + 1.8) * scale);
-    g.textAlign = 'right';
-    g.fillText(this.bedLabel, (x - 5) * scale, (y - 12) * scale);
+    this.drawPlate({
+      line(x0, y0, x1, y1, color, width) {
+        g.strokeStyle = color;
+        g.lineWidth = width * scale;
+        g.beginPath();
+        g.moveTo(x0 * scale, (y - y0) * scale);
+        g.lineTo(x1 * scale, (y - y1) * scale);
+        g.stroke();
+      },
+      text(text, px, py, align) {
+        g.textAlign = align;
+        g.fillText(text, px * scale, (y - py) * scale);
+      },
+    });
     return canvas;
+  }
+
+  /** 10 mm kareler, kenarda cetvel, ön kenarda yazıcının adı. */
+  private drawPlate(pen: Pen): void {
+    const { x, y } = this.bed;
+    const grid = css('--plate-line');
+    const mark = css('--plate-mark');
+    for (let i = 10; i < x; i += 10) pen.line(i, 0, i, y, grid, i % 50 ? 0.18 : 0.42);
+    for (let i = 10; i < y; i += 10) pen.line(0, i, x, i, grid, i % 50 ? 0.18 : 0.42);
+    for (let i = 10; i < x; i += 10) pen.line(i, 0, i, i % 50 ? 2 : 4, mark, 0.3);
+    for (let i = 10; i < y; i += 10) pen.line(0, i, i % 50 ? 2 : 4, i, mark, 0.3);
+    for (let i = 50; i < x; i += 50) pen.text(String(i), i + 1.2, 2, 'left');
+    for (let i = 50; i < y; i += 50) pen.text(String(i), 5.5, i - 1.8, 'left');
+    pen.text(this.bedLabel, x - 5, 12, 'right');
   }
 
   private resize(): void {
@@ -267,7 +287,20 @@ export class Viewer {
     this.queued = true;
     requestAnimationFrame(() => {
       this.queued = false;
-      this.renderer.render(this.scene, this.camera);
+      if (this.renderer instanceof SoftwareRenderer) {
+        this.renderer.render({
+          camera: this.camera,
+          lights: this.lights,
+          model: this.model,
+          lines: this.lines,
+          bed: this.bed,
+          plateColor: css('--plate'),
+          outlineColor: css('--plate-mark'),
+          drawPlate: (pen) => this.drawPlate(pen),
+        });
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
     });
   }
 }
