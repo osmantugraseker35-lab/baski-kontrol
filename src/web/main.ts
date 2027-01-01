@@ -676,6 +676,12 @@ $('tema').onclick = () => {
 $('lang').onclick = () => {
   lang = lang === 'tr' ? 'en' : 'tr';
   store('lang', lang);
+  const url = new URL(location.href);
+  // Adresteki `lang` saklanan seçimden önce gelir, yenilemede eskisine dönmesin.
+  if (url.searchParams.has('lang')) {
+    url.searchParams.set('lang', lang);
+    history.replaceState(null, '', url);
+  }
   render();
 };
 

@@ -1,6 +1,6 @@
 {
   "name": "baski-kontrol",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "STL ve 3MF dosyalarını 3D baskıdan önce kontrol eder",
   "type": "module",
   "license": "MIT",

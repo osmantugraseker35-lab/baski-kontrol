@@ -92,3 +92,12 @@ it('toplu listede aynı adlar ayırt edilir, ses vermeyen işçi beklenmez', asy
   await vi.advanceTimersByTimeAsync(6 * 181_000);
   expect($('batch-list').children.map((row: any) => row.children[0].children[1].dataset.level)).toEqual(Array(5).fill('error'));
 });
+
+it('dil düğmesi adresteki lang değerini de değiştirir', () => {
+  const replaceState = vi.fn();
+  vi.stubGlobal('location', { href: 'https://example.test/?lang=en', search: '?lang=en' });
+  vi.stubGlobal('history', { replaceState });
+  $('lang').onclick();
+  vi.unstubAllGlobals();
+  expect(String(replaceState.mock.calls[0]?.[2])).toBe('https://example.test/?lang=tr');
+});

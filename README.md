@@ -38,10 +38,10 @@ It also searches for the print orientation that needs less support and gives you
 Needs Node.js 22 or newer.
 
 ```bash
-npx github:osmantugraseker35-lab/print-check model.stl --dil en
+npx github:osmantugraseker35-lab/print-check model.stl
 ```
 
-`--dil en` gives the output in English; the default is Turkish. The exit code is 1 if there is an error that must be fixed, so it can be used in CI. `--json` gives the result as JSON, `--yon` searches for a print orientation, and `--help` lists all options.
+The output is in English; `--lang tr` gives it in Turkish. The exit code is 1 if there is an error that must be fixed, so it can be used in CI. `--json` gives the result as JSON, `--orient` searches for a print orientation, and `--help` lists all options.
 
 ## How it works
 
@@ -134,7 +134,7 @@ Ayrıca daha az destek isteyen baskı yönünü arar ve döndürülmüş STL'yi 
 Node.js 22 ya da üstü gerekir.
 
 ```bash
-npx github:osmantugraseker35-lab/print-check model.stl
+npx github:osmantugraseker35-lab/print-check model.stl --lang tr
 ```
 
 ```
@@ -148,7 +148,7 @@ npx github:osmantugraseker35-lab/print-check model.stl
   Basılır, uyarılara bak
 ```
 
-Düzeltilmesi gereken bir hata varsa çıkış kodu 1 olur, bu yüzden CI içinde de kullanılabilir. `--json` ile sonuç JSON olarak alınır, `--yon` baskı yönü arar, bütün seçenekler `--help` ile listelenir.
+Çıktı varsayılan olarak İngilizcedir, `--lang tr` Türkçe yazar. Düzeltilmesi gereken bir hata varsa çıkış kodu 1 olur, bu yüzden CI içinde de kullanılabilir. `--json` ile sonuç JSON olarak alınır, `--yon` baskı yönü arar, bütün seçenekler `--help` ile listelenir.
 
 ## Nasıl çalışır
 

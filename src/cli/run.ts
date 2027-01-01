@@ -16,9 +16,13 @@ export interface Io {
 
 type FileReport = Report & { file: string; orientation?: ReturnType<typeof suggestOrientation> };
 
-const HELP = `Kullanım: baski-kontrol <dosya.stl|dosya.3mf> [...] [seçenekler]
+const PRINTER_IDS = PRINTERS.map((p) => p.id).join(', ');
 
-  --yazici <ad>       ${PRINTERS.map((p) => p.id).join(', ')}
+const TEXTS = {
+  tr: {
+    help: `Kullanım: baski-kontrol <dosya.stl|dosya.3mf> [...] [seçenekler]
+
+  --yazici <ad>       ${PRINTER_IDS}
   --tabla <XxYxZ>     baskı alanı, mm (varsayılan 220x220x250)
   --nozul <mm>        nozül çapı (varsayılan 0.4)
   --katman <mm>       katman yüksekliği (varsayılan 0.2)
@@ -26,20 +30,53 @@ const HELP = `Kullanım: baski-kontrol <dosya.stl|dosya.3mf> [...] [seçenekler]
   --yon               daha az destek isteyen baskı yönünü ara
   --hepsi             sorunsuz kontrolleri de listele
   --json              sonucu JSON olarak yaz
-  --dil <tr|en>       çıktı dili (varsayılan tr)
+  --lang <tr|en>      çıktı dili (varsayılan en)
 
-Çıkış kodu: 0 basılabilir, 1 düzeltilmesi gereken hata var, 2 dosya ya da seçenek geçersiz.`;
+Çıkış kodu: 0 basılabilir, 1 düzeltilmesi gereken hata var, 2 dosya ya da seçenek geçersiz.`,
+    noFile: 'Dosya verilmedi.',
+    unknownPrinter: (name: string) => `Bilinmeyen yazıcı: ${name}`,
+    badBed: (flag: string) => `${flag} 220x220x250 biçiminde olmalı.`,
+    range: (flag: string, min: number, max: number) => `${flag} ${min} ile ${max} arasında olmalı.`,
+  },
+  en: {
+    help: `Usage: baski-kontrol <file.stl|file.3mf> [...] [options]
+
+  --printer <name>    ${PRINTER_IDS}
+  --bed <XxYxZ>       build volume, mm (default 220x220x250)
+  --nozzle <mm>       nozzle diameter (default 0.4)
+  --layer <mm>        layer height (default 0.2)
+  --angle <degrees>   largest overhang angle printable without support (default 45)
+  --orient            look for a print orientation that needs less support
+  --all               also list the checks that passed
+  --json              print the result as JSON
+  --lang <tr|en>      language of the output (default en)
+
+Exit code: 0 printable, 1 there is an error to fix, 2 a file or an option is invalid.`,
+    noFile: 'No file given.',
+    unknownPrinter: (name: string) => `Unknown printer: ${name}`,
+    badBed: (flag: string) => `${flag} must look like 220x220x250.`,
+    range: (flag: string, min: number, max: number) => `${flag} must be between ${min} and ${max}.`,
+  },
+};
+
+/** Seçeneklerden önce okunur ki onların hatası da o dilde çıksın. */
+function askedLang(argv: string[]): Lang {
+  const { values } = parseArgs({ args: argv, strict: false, options: { lang: { type: 'string' }, dil: { type: 'string' } } });
+  return (values.lang ?? values.dil) === 'tr' ? 'tr' : 'en';
+}
 
 export async function run(argv: string[], io: Io): Promise<number> {
+  const lang = askedLang(argv);
+  const { help } = TEXTS[lang];
   let options: ReturnType<typeof readOptions>;
   try {
-    options = readOptions(argv);
+    options = readOptions(argv, lang);
   } catch (error) {
-    io.err(`${messageOf(error)}\n\n${HELP}`);
+    io.err(`${messageOf(error)}\n\n${help}`);
     return 2;
   }
   if (options.help) {
-    io.out(HELP);
+    io.out(help);
     return 0;
   }
 
@@ -64,7 +101,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
   return worst(reports.map((r) => r.level)) === 'error' ? 1 : 0;
 }
 
-function readOptions(argv: string[]) {
+function readOptions(argv: string[], lang: Lang) {
+  const t = TEXTS[lang];
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -74,50 +112,64 @@ function readOptions(argv: string[]) {
       nozul: { type: 'string' },
       katman: { type: 'string' },
       aci: { type: 'string' },
-      dil: { type: 'string', default: 'tr' },
+      printer: { type: 'string' },
+      bed: { type: 'string' },
+      nozzle: { type: 'string' },
+      layer: { type: 'string' },
+      angle: { type: 'string' },
+      lang: { type: 'string' },
+      dil: { type: 'string' },
+      orient: { type: 'boolean', default: false },
       yon: { type: 'boolean', default: false },
+      all: { type: 'boolean', default: false },
       hepsi: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
-  if (!values.help && positionals.length === 0) throw new Error('Dosya verilmedi.');
-  if (values.dil !== 'tr' && values.dil !== 'en') throw new Error('--dil tr ya da en olmalı.');
+  if (!values.help && positionals.length === 0) throw new Error(t.noFile);
+  const wanted = values.lang ?? values.dil;
+  if (wanted !== undefined && wanted !== 'tr' && wanted !== 'en') throw new Error(`${wanted}: tr, en`);
+
+  /** Verilen değer ve hatada anılacak seçenek adı. */
+  const given = (english: 'printer' | 'bed' | 'nozzle' | 'layer' | 'angle', turkish: 'yazici' | 'tabla' | 'nozul' | 'katman' | 'aci') =>
+    values[english] !== undefined ? ([`--${english}`, values[english]] as const) : ([`--${turkish}`, values[turkish]] as const);
+  const number = ([flag, text]: readonly [string, string | undefined], fallback: number, min: number, max: number): number => {
+    if (text === undefined) return fallback;
+    const value = Number(text.replace(',', '.'));
+    if (!(value >= min && value <= max)) throw new Error(t.range(flag, min, max));
+    return value;
+  };
 
   const settings: Settings = {
     bed: DEFAULT_SETTINGS.bed,
-    nozzle: number('--nozul', values.nozul, DEFAULT_SETTINGS.nozzle, 0.1, 2),
-    layerHeight: number('--katman', values.katman, DEFAULT_SETTINGS.layerHeight, 0.04, 1),
-    overhangAngle: number('--aci', values.aci, DEFAULT_SETTINGS.overhangAngle, 1, 89),
+    nozzle: number(given('nozzle', 'nozul'), DEFAULT_SETTINGS.nozzle, 0.1, 2),
+    layerHeight: number(given('layer', 'katman'), DEFAULT_SETTINGS.layerHeight, 0.04, 1),
+    overhangAngle: number(given('angle', 'aci'), DEFAULT_SETTINGS.overhangAngle, 1, 89),
   };
-  if (values.yazici) {
-    const printer = PRINTERS.find((p) => p.id === values.yazici);
-    if (!printer) throw new Error(`Bilinmeyen yazıcı: ${values.yazici}`);
+  const [, printerId] = given('printer', 'yazici');
+  if (printerId) {
+    const printer = PRINTERS.find((p) => p.id === printerId);
+    if (!printer) throw new Error(t.unknownPrinter(printerId));
     settings.bed = printer.bed;
   }
-  if (values.tabla) {
-    const bed = values.tabla.split(/x/i).map(Number);
+  const [bedFlag, bedText] = given('bed', 'tabla');
+  if (bedText) {
+    const bed = bedText.split(/x/i).map(Number);
     if (bed.length !== 3 || !bed.every((v) => v > 0 && Number.isFinite(v))) {
-      throw new Error('--tabla 220x220x250 biçiminde olmalı.');
+      throw new Error(t.badBed(bedFlag));
     }
-    settings.bed = { x: bed[0], y: bed[1], z: bed[2] };
+    settings.bed = { x: bed[0]!, y: bed[1]!, z: bed[2]! };
   }
   return {
     files: positionals,
     settings,
-    lang: values.dil as Lang,
-    all: values.hepsi,
-    orient: values.yon,
+    lang,
+    all: values.all || values.hepsi,
+    orient: values.orient || values.yon,
     json: values.json,
     help: values.help,
   };
-}
-
-function number(flag: string, text: string | undefined, fallback: number, min: number, max: number): number {
-  if (text === undefined) return fallback;
-  const value = Number(text.replace(',', '.'));
-  if (!(value >= min && value <= max)) throw new Error(`${flag} ${min} ile ${max} arasında olmalı.`);
-  return value;
 }
 
 const MARK: Record<Lang, Record<Level, string>> = {
